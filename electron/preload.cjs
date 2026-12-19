@@ -23,4 +23,13 @@ contextBridge.exposeInMainWorld('sonix', {
     ipcRenderer.on('media:cmd', handler)
     return () => ipcRenderer.removeListener('media:cmd', handler)
   },
+
+  // System: start with Windows, global hotkeys, backup/restore, OBS overlay
+  getLoginItem: () => ipcRenderer.invoke('system:login:get'),
+  setLoginItem: (enabled) => ipcRenderer.invoke('system:login:set', enabled),
+  setHotkeys: (enabled) => ipcRenderer.invoke('hotkeys:set', enabled),
+  exportBackup: (content, name) => ipcRenderer.invoke('backup:export', content, name),
+  importBackup: () => ipcRenderer.invoke('backup:import'),
+  configureOverlay: (enabled, state) => ipcRenderer.invoke('overlay:configure', enabled, state),
+  updateOverlay: (state) => ipcRenderer.send('overlay:state', state),
 })

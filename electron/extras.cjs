@@ -1,5 +1,5 @@
 // SoniX extras: tray icon, song-change notifications, Discord status, lyric-card saving.
-const { app, Tray, Menu, Notification, nativeImage, ipcMain, net, dialog } = require('electron')
+const { app, Tray, Menu, Notification, nativeImage, ipcMain, net, dialog, globalShortcut } = require('electron')
 const path = require('path')
 const fs = require('fs')
 const nodeNet = require('net')
@@ -330,6 +330,98 @@ function setupExtras(win) {
     const file = path.join(dir, safe.endsWith('.png') ? safe : safe + '.png')
     await fs.promises.writeFile(file, Buffer.from(bytes))
     return file
+  })
+
+  // ───────────────────────── Start with Windows (installed app only) ─────────────────────────
+  ipcMain.handle('system:login:get', () => {
+    if (!app.isPackaged) return { supported: false, enabled: false }
+    try {
+      const s = app.getLoginItemSettings({ path: process.execPath, args: ['--hidden'] })
+      return { supported: true, enabled: !!s.openAtLogin }
+    } catch {
+      return { supported: true, enabled: false }
+    }
+  })
+
+  ipcMain.handle('system:login:set', (_e, enabled) => {
+    if (!app.isPackaged) {
+      return { ok: false, supported: false, enabled: false, error: 'Start with Windows is available in the installed app only.' }
+    }
+    try {
+      app.setLoginItemSettings({ openAtLogin: !!enabled, path: process.execPath, args: ['--hidden'] })
+      const s = app.getLoginItemSettings({ path: process.execPath, args: ['--hidden'] })
+      return { ok: true, supported: true, enabled: !!s.openAtLogin }
+    } catch (e) {
+      return { ok: false, supported: true, enabled: false, error: (e && e.message) || String(e) }
+    }
+  })
+
+  // ───────────────────────── Global hotkeys ─────────────────────────
+  // Ctrl+Alt+Space = play/pause, Ctrl+Alt+Left/Right = prev/next, Ctrl+Alt+Up/Down = volume
+  const hotkeyDefs = [
+    { accel: 'Control+Alt+Space', cmd: 'toggle', label: 'Ctrl+Alt+Space' },
+    { accel: 'Control+Alt+Right', cmd: 'next', label: 'Ctrl+Alt+Right' },
+    { accel: 'Control+Alt+Left', cmd: 'prev', label: 'Ctrl+Alt+Left' },
+    { accel: 'Control+Alt+Up', cmd: 'volup', label: 'Ctrl+Alt+Up' },
+    { accel: 'Control+Alt+Down', cmd: 'voldown', label: 'Ctrl+Alt+Down' },
+  ]
+  let activeHotkeys = []
+  const unregisterHotkeys = () => {
+    for (const accel of activeHotkeys) {
+      try { globalShortcut.unregister(accel) } catch {}
+    }
+    activeHotkeys = []
+  }
+  ipcMain.handle('hotkeys:set', (_e, enabled) => {
+    unregisterHotkeys()
+    if (!enabled) return { ok: true, enabled: false, failed: [] }
+    const failed = []
+    for (const h of hotkeyDefs) {
+      let ok = false
+      try {
+        ok = globalShortcut.register(h.accel, () => cmd(h.cmd))
+      } catch {
+        ok = false
+      }
+      if (ok) activeHotkeys.push(h.accel)
+      else failed.push(h.label)
+    }
+    return { ok: failed.length === 0, enabled: true, failed }
+  })
+  app.on('will-quit', () => {
+    unregisterHotkeys()
+  })
+
+  // ───────────────────────── Backup / restore (all ibaila-* keys) ─────────────────────────
+  ipcMain.handle('backup:export', async (_e, content, defaultName) => {
+    try {
+      const safe = String(defaultName || 'sonix-backup.json').replace(/[\\/:*?"<>|]/g, '').slice(0, 120) || 'sonix-backup.json'
+      const r = await dialog.showSaveDialog(win, {
+        title: 'Export SoniX backup',
+        defaultPath: path.join(app.getPath('documents'), safe),
+        filters: [{ name: 'SoniX Backup', extensions: ['json'] }],
+      })
+      if (r.canceled || !r.filePath) return { ok: false, canceled: true }
+      await fs.promises.writeFile(r.filePath, String(content ?? ''), 'utf8')
+      return { ok: true, filePath: r.filePath }
+    } catch (e) {
+      return { ok: false, error: (e && e.message) || String(e) }
+    }
+  })
+
+  ipcMain.handle('backup:import', async () => {
+    try {
+      const r = await dialog.showOpenDialog(win, {
+        title: 'Import SoniX backup',
+        properties: ['openFile'],
+        filters: [{ name: 'SoniX Backup', extensions: ['json'] }],
+      })
+      if (r.canceled || !r.filePaths.length) return { ok: false, canceled: true }
+      const content = await fs.promises.readFile(r.filePaths[0], 'utf8')
+      return { ok: true, filePath: r.filePaths[0], content }
+    } catch (e) {
+      return { ok: false, error: (e && e.message) || String(e) }
+    }
   })
 }
 

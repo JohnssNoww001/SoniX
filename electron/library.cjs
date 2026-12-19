@@ -122,6 +122,17 @@ async function findArt(filePath) {
 }
 
 async function serveArt(filePath) {
+  const hit = await getArtForPath(filePath)
+  if (!hit) return new Response('No art', { status: 404, headers: CORS })
+  return new Response(hit.data, {
+    status: 200,
+    headers: { 'Content-Type': hit.type, 'Cache-Control': 'max-age=86400', ...CORS },
+  })
+}
+
+// Cover art lookup for paths inside the user's library (also used by the OBS overlay server)
+async function getArtForPath(filePath) {
+  if (!filePath || !insideRoots(filePath)) return null
   let hit = artCache.get(filePath)
   if (!hit) {
     hit = await findArt(filePath)
@@ -130,11 +141,7 @@ async function serveArt(filePath) {
       if (artCache.size > 150) artCache.delete(artCache.keys().next().value)
     }
   }
-  if (!hit) return new Response('No art', { status: 404, headers: CORS })
-  return new Response(hit.data, {
-    status: 200,
-    headers: { 'Content-Type': hit.type, 'Cache-Control': 'max-age=86400', ...CORS },
-  })
+  return hit || null
 }
 
 async function walk(dir, out) {
@@ -274,4 +281,4 @@ function registerLibrary(getWin) {
   })
 }
 
-module.exports = { registerLibraryScheme, registerLibrary }
+module.exports = { registerLibraryScheme, registerLibrary, getArtForPath }

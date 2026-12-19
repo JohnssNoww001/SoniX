@@ -6,8 +6,9 @@ const https = require('https')
 const url = require('url')
 const { execFile } = require('child_process')
 const ytSearch = require('yt-search')
-const { registerLibraryScheme, registerLibrary } = require('./library.cjs')
+const { registerLibraryScheme, registerLibrary, getArtForPath } = require('./library.cjs')
 const { earlySetup, setupExtras } = require('./extras.cjs')
+const { registerOverlay } = require('./overlay.cjs')
 
 const APP_VERSION = '1.0.0'
 const YTDLP_PATH = path.join(__dirname, 'yt-dlp.exe')
@@ -655,10 +656,13 @@ function startLocalAudioServer() {
 }
 
 function createWindow() {
+  // Started by Windows at login with "--hidden": load everything (tray, hotkeys, playback) but stay in the tray
+  const startHidden = process.argv.includes('--hidden')
   mainWin = new BrowserWindow({
     width: 1280,
     height: 800,
     frame: false,
+    show: !startHidden,
     backgroundColor: '#000000',
     autoHideMenuBar: true,
     webPreferences: {
@@ -668,7 +672,7 @@ function createWindow() {
     },
   })
 
-  mainWin.maximize()
+  if (!startHidden) mainWin.maximize()
 
   mainWin.webContents.on('before-input-event', (event, input) => {
     if (input.key === 'F11' && input.type === 'keyDown') {
@@ -692,6 +696,7 @@ app.whenReady().then(() => {
   startLocalAudioServer()
   createWindow()
   setupExtras(mainWin)
+  registerOverlay(getArtForPath)
 })
 
 app.on('window-all-closed', () => {
