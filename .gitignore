@@ -3,5 +3,7 @@ dist/
 release/
 downloads/
 .npm-cache/
+.eb-cache/
+.tmp/
 *.log
 electron/yt-dlp.exe
