@@ -299,7 +299,7 @@ function extractCoverColor(
   return new Promise((resolve) => {
     if (!imgUrl) return resolve(null)
     const img = new Image()
-    img.crossOrigin = 'Anonymous'
+    img.crossOrigin = 'anonymous'
     img.onload = () => {
       try {
         const canvas = document.createElement('canvas')

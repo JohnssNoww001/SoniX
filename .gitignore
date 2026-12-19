@@ -1,0 +1,7 @@
+node_modules/
+dist/
+release/
+downloads/
+.npm-cache/
+*.log
+electron/yt-dlp.exe
