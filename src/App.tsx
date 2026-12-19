@@ -53,6 +53,86 @@ const RepeatIcon = ({ mode = 'off', size = 15 }: { mode?: 'off' | 'all' | 'one';
   </svg>
 )
 
+type IconName =
+  | 'x' | 'search' | 'more' | 'heart' | 'pin' | 'gear' | 'min' | 'max' | 'folder' | 'download'
+  | 'upload' | 'trash' | 'edit' | 'plus' | 'chevron-down' | 'chevron-up' | 'chevron-left'
+  | 'chevron-right' | 'copy' | 'check' | 'chat' | 'panel' | 'volume' | 'mute' | 'clock'
+  | 'sliders' | 'note' | 'refresh' | 'play' | 'radio' | 'timer' | 'library' | 'list'
+  | 'save' | 'grip' | 'eye' | 'zap' | 'wave' | 'mic' | 'sparkles' | 'bell' | 'tray'
+  | 'gamepad' | 'palette' | 'disc' | 'help' | 'globe' | 'monitor' | 'layers'
+
+const ICON_PATHS: Record<IconName, React.ReactNode> = {
+  x: <><line x1="6" y1="6" x2="18" y2="18" /><line x1="18" y1="6" x2="6" y2="18" /></>,
+  search: <><circle cx="11" cy="11" r="7" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></>,
+  more: <><circle cx="5" cy="12" r="1.4" fill="currentColor" stroke="none" /><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none" /><circle cx="19" cy="12" r="1.4" fill="currentColor" stroke="none" /></>,
+  heart: <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21.2l7.8-7.7 1-1.1a5.5 5.5 0 0 0 0-7.8z" />,
+  pin: <><path d="M12 17v5" /><path d="M9 10.8V4h6v6.8l2 2.2H7z" /><line x1="9" y1="14" x2="15" y2="14" /></>,
+  gear: <><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" /></>,
+  min: <line x1="5" y1="12" x2="19" y2="12" />,
+  max: <rect x="5" y="5" width="14" height="14" rx="2" />,
+  folder: <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />,
+  download: <><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></>,
+  upload: <><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></>,
+  trash: <><polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /><path d="M10 11v6M14 11v6" /><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" /></>,
+  edit: <><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z" /></>,
+  plus: <><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></>,
+  'chevron-down': <polyline points="6 9 12 15 18 9" />,
+  'chevron-up': <polyline points="18 15 12 9 6 15" />,
+  'chevron-left': <polyline points="15 18 9 12 15 6" />,
+  'chevron-right': <polyline points="9 18 15 12 9 6" />,
+  copy: <><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></>,
+  check: <polyline points="20 6 9 17 4 12" />,
+  chat: <path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />,
+  panel: <><rect x="3" y="4" width="18" height="16" rx="2.5" /><line x1="9" y1="4" x2="9" y2="20" /></>,
+  volume: <><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" /><path d="M15.5 8.5a5 5 0 0 1 0 7" /><path d="M19 5a10 10 0 0 1 0 14" /></>,
+  mute: <><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" /><line x1="22" y1="9" x2="16" y2="15" /><line x1="16" y1="9" x2="22" y2="15" /></>,
+  clock: <><circle cx="12" cy="12" r="9" /><polyline points="12 7 12 12 15 14" /></>,
+  sliders: <><line x1="4" y1="21" x2="4" y2="14" /><line x1="4" y1="10" x2="4" y2="3" /><line x1="12" y1="21" x2="12" y2="12" /><line x1="12" y1="8" x2="12" y2="3" /><line x1="20" y1="21" x2="20" y2="16" /><line x1="20" y1="12" x2="20" y2="3" /><line x1="1" y1="14" x2="7" y2="14" /><line x1="9" y1="8" x2="15" y2="8" /><line x1="17" y1="16" x2="23" y2="16" /></>,
+  note: <><path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" /></>,
+  refresh: <><polyline points="23 4 23 10 17 10" /><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" /></>,
+  play: <polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none" />,
+  radio: <><circle cx="12" cy="12" r="2" /><path d="M16.2 7.8a6 6 0 0 1 0 8.4" /><path d="M7.8 16.2a6 6 0 0 1 0-8.4" /><path d="M19.1 4.9a10 10 0 0 1 0 14.2" /><path d="M4.9 19.1a10 10 0 0 1 0-14.2" /></>,
+  timer: <><circle cx="12" cy="12" r="9" /><polyline points="12 7 12 12 15 14" /></>,
+  library: <><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></>,
+  list: <><line x1="8" y1="6" x2="21" y2="6" /><line x1="8" y1="12" x2="21" y2="12" /><line x1="8" y1="18" x2="21" y2="18" /><circle cx="4" cy="6" r="1" fill="currentColor" /><circle cx="4" cy="12" r="1" fill="currentColor" /><circle cx="4" cy="18" r="1" fill="currentColor" /></>,
+  save: <><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" /><polyline points="17 21 17 13 7 13 7 21" /><polyline points="7 3 7 8 15 8" /></>,
+  grip: <><circle cx="9" cy="6" r="1.2" fill="currentColor" stroke="none" /><circle cx="15" cy="6" r="1.2" fill="currentColor" stroke="none" /><circle cx="9" cy="12" r="1.2" fill="currentColor" stroke="none" /><circle cx="15" cy="12" r="1.2" fill="currentColor" stroke="none" /><circle cx="9" cy="18" r="1.2" fill="currentColor" stroke="none" /><circle cx="15" cy="18" r="1.2" fill="currentColor" stroke="none" /></>,
+  eye: <><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z" /><circle cx="12" cy="12" r="3" /></>,
+  zap: <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />,
+  wave: <path d="M2 12h2l2.2-6 3 12 3-9 2.8 6 1.8-3H22" />,
+  mic: <><rect x="9" y="2" width="6" height="11" rx="3" /><path d="M5 10a7 7 0 0 0 14 0" /><line x1="12" y1="17" x2="12" y2="21" /><line x1="8" y1="21" x2="16" y2="21" /></>,
+  sparkles: <><path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z" /><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z" /></>,
+  bell: <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.7 21a2 2 0 0 1-3.4 0" /></>,
+  tray: <><polyline points="21 8 21 21 3 21 3 8" /><rect x="1" y="3" width="22" height="5" rx="1" /><line x1="10" y1="12" x2="14" y2="12" /></>,
+  gamepad: <><line x1="6" y1="12" x2="10" y2="12" /><line x1="8" y1="10" x2="8" y2="14" /><line x1="15" y1="13" x2="15.01" y2="13" /><line x1="18" y1="11" x2="18.01" y2="11" /><rect x="2" y="6" width="20" height="12" rx="5" /></>,
+  palette: <><path d="M12 3a9 9 0 1 0 0 18c1.4 0 2-.9 2-1.8 0-1.2-.9-1.6-.9-2.6 0-.9.7-1.6 1.9-1.6H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8z" /><circle cx="7.5" cy="11" r="1.1" fill="currentColor" stroke="none" /><circle cx="10.5" cy="7.5" r="1.1" fill="currentColor" stroke="none" /><circle cx="15" cy="8.5" r="1.1" fill="currentColor" stroke="none" /></>,
+  disc: <><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="2.5" /></>,
+  help: <><circle cx="12" cy="12" r="9" /><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 2.2-3 4" /><circle cx="12" cy="17.5" r="0.9" fill="currentColor" stroke="none" /></>,
+  globe: <><circle cx="12" cy="12" r="9" /><line x1="3" y1="12" x2="21" y2="12" /><path d="M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" /></>,
+  monitor: <><rect x="2.5" y="4" width="19" height="13" rx="2.5" /><line x1="8" y1="21" x2="16" y2="21" /><line x1="12" y1="17" x2="12" y2="21" /></>,
+  layers: <><polygon points="12 2 2 7.5 12 13 22 7.5 12 2" /><polyline points="2 12.5 12 18 22 12.5" /><polyline points="2 17 12 22.5 22 17" /></>,
+}
+
+const Icon = ({ name, size = 15, filled = false, className }: { name: IconName; size?: number; filled?: boolean; className?: string }) => {
+  const isHeart = name === 'heart'
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill={isHeart && filled ? 'currentColor' : 'none'}
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      {ICON_PATHS[name]}
+    </svg>
+  )
+}
+
 type Track = {
   id: string
   videoId?: string
@@ -64,9 +144,28 @@ type Track = {
   vidSrc: string
   dur: number
 }
-type Line = { t: number; text: string }
+type Line = { t: number; text: string; words?: { t: number; text: string }[] }
 type ThemeId = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
 type DspPreset = 'normal' | 'phonk' | 'slowed' | 'nightcore' | 'vocal'
+type Playlist = { id: string; name: string; tracks: Track[] }
+type StylePreset = { id: string; name: string; accent: string; glowK: number; clockFont: string }
+type StyleState = { accent: string; glowK: number; clockFont: string; presets: StylePreset[] }
+type RowMenuSource = 'queue' | 'library' | 'favorites' | 'playlist'
+type RowMenuState = { x: number; y: number; track: Track; source: RowMenuSource; playlistId?: string }
+type RowDragState = { list: string; from: number; over: number }
+type MediaCommand = 'toggle' | 'next' | 'prev' | 'volup' | 'voldown'
+type Mood = { key: string; name: string; accent: string; text: string; fg: string }
+type OverlayState = {
+  title: string
+  artist: string
+  album: string
+  art: string
+  lyric: string
+  playing: boolean
+  position: number
+  duration: number
+  accent: string
+}
 
 const DEFAULT_ALBUM_ART = `data:image/svg+xml;utf8,${encodeURIComponent(
   `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400">
@@ -353,10 +452,31 @@ function extractCoverColor(
 
 function parseLrc(s: string): Line[] {
   const out: Line[] = []
-  for (const row of s.split('\n')) {
-    const m = row.match(/^\[(\d+):(\d+(?:\.\d+)?)\]\s*(.*)$/)
-    if (m && m[3]) out.push({ t: Number(m[1]) * 60 + Number(m[2]), text: m[3].trim() })
+  for (const raw of s.split(/\r?\n/)) {
+    const row = raw.trim()
+    if (!row) continue
+    const stamps = [...row.matchAll(/\[(\d+):(\d+(?:\.\d+)?)\]/g)]
+    if (!stamps.length) continue
+    const body = row.replace(/\[(\d+):(\d+(?:\.\d+)?)\]/g, '').trim()
+    if (!body) continue
+    // Optional enhanced-LRC word timings: <mm:ss.xx>word
+    const words: { t: number; text: string }[] = []
+    if (/<\d+:\d+(?:\.\d+)?>/.test(body)) {
+      const re = /<(\d+):(\d+(?:\.\d+)?)>([^<]*)/g
+      let m: RegExpExecArray | null
+      while ((m = re.exec(body))) {
+        const w = m[3].trim()
+        if (w) words.push({ t: Number(m[1]) * 60 + Number(m[2]), text: w })
+      }
+    }
+    const plain = body.replace(/<\d+:\d+(?:\.\d+)?>/g, '').replace(/\s+/g, ' ').trim()
+    if (!plain) continue
+    for (const st of stamps) {
+      const t = Number(st[1]) * 60 + Number(st[2])
+      out.push(words.length ? { t, text: plain, words } : { t, text: plain })
+    }
   }
+  out.sort((a, b) => a.t - b.t)
   return out
 }
 
@@ -496,12 +616,13 @@ function StageLyricPhrase({
   let phaseKey = 'full'
   let phaseStart = line.t
   let phaseDur = totalDur
+  let splitAt = 0
 
   if (words.length > 4) {
-    const mid = Math.ceil(words.length / 2)
+    splitAt = Math.ceil(words.length / 2)
     const splitTime = line.t + totalDur * 0.48
     const showSecond = time >= splitTime
-    activeWords = showSecond ? words.slice(mid) : words.slice(0, mid)
+    activeWords = showSecond ? words.slice(splitAt) : words.slice(0, splitAt)
     phaseKey = showSecond ? 'b' : 'a'
     phaseStart = showSecond ? splitTime : line.t
     phaseDur = showSecond ? totalDur * 0.52 : totalDur * 0.48
@@ -515,8 +636,23 @@ function StageLyricPhrase({
   const topWords = hasLead ? activeWords.slice(0, splitIdx) : []
   const mainWords = hasLead ? activeWords.slice(splitIdx) : activeWords
 
+  const timedWords = line.words && line.words.length === words.length ? line.words : null
+
   const renderKaraokeWord = (w: string, globalIdx: number) => {
-    const wordFill = Math.max(0, Math.min(1, activeWordFloat - globalIdx))
+    let wordFill: number
+    if (timedWords) {
+      const absIdx = (phaseKey === 'b' ? splitAt : 0) + globalIdx
+      const timing = timedWords[absIdx]
+      if (timing) {
+        const nextTiming = timedWords[absIdx + 1]
+        const endT = nextTiming ? nextTiming.t : Math.min(nextTime, timing.t + 0.7)
+        wordFill = Math.max(0, Math.min(1, (time - timing.t) / Math.max(0.12, endT - timing.t)))
+      } else {
+        wordFill = Math.max(0, Math.min(1, activeWordFloat - globalIdx))
+      }
+    } else {
+      wordFill = Math.max(0, Math.min(1, activeWordFloat - globalIdx))
+    }
     const isSung = wordFill >= 0.95
     const isCurrent = wordFill > 0.05 && wordFill < 0.95
     return (
@@ -591,6 +727,177 @@ const savedPrefs = loadPrefs()
 const LS_RESUME = 'ibaila-resume'
 type ResumeData = { track: Track; results: Track[]; focusIdx: number; time: number }
 
+// ── New storage keys (all keep the ibaila- prefix so backups and existing data stay intact) ──
+const LS_PLAYLISTS = 'ibaila-playlists'
+const LS_STYLE = 'ibaila-style'
+const LS_CUSTOM_LRC = 'ibaila-custom-lrc'
+
+function loadPlaylists(): Playlist[] {
+  try {
+    const raw = localStorage.getItem(LS_PLAYLISTS)
+    const arr = raw ? JSON.parse(raw) : []
+    if (!Array.isArray(arr)) return []
+    return arr
+      .filter((p: any) => p && typeof p.id === 'string' && typeof p.name === 'string' && Array.isArray(p.tracks))
+      .map((p: any) => ({
+        id: p.id,
+        name: p.name,
+        tracks: p.tracks.filter((t: any) => t && typeof t.id === 'string' && typeof t.title === 'string'),
+      }))
+  } catch {
+    return []
+  }
+}
+
+function loadStyle(): StyleState {
+  const empty: StyleState = { accent: '', glowK: 1, clockFont: '', presets: [] }
+  try {
+    const raw = localStorage.getItem(LS_STYLE)
+    const s = raw ? JSON.parse(raw) : {}
+    const clampGlow = (v: any) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(2, v)) : 1)
+    return {
+      accent: typeof s.accent === 'string' ? s.accent : '',
+      glowK: clampGlow(s.glowK),
+      clockFont: typeof s.clockFont === 'string' ? s.clockFont : '',
+      presets: Array.isArray(s.presets)
+        ? s.presets
+            .filter((p: any) => p && typeof p.id === 'string' && typeof p.name === 'string')
+            .map((p: any) => ({
+              id: p.id,
+              name: p.name,
+              accent: typeof p.accent === 'string' ? p.accent : '',
+              glowK: clampGlow(p.glowK),
+              clockFont: typeof p.clockFont === 'string' ? p.clockFont : '',
+            }))
+        : [],
+    }
+  } catch {
+    return empty
+  }
+}
+
+function loadCustomLrc(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(LS_CUSTOM_LRC)
+    const o = raw ? JSON.parse(raw) : {}
+    return o && typeof o === 'object' && !Array.isArray(o) ? (o as Record<string, string>) : {}
+  } catch {
+    return {}
+  }
+}
+
+const savedStyle = loadStyle()
+
+// ── Time-of-day color moods (used only when the mood toggle is on and no manual accent is set) ──
+const MOODS: Mood[] = [
+  { key: 'sky', name: 'Sky Blue', accent: '#4aa8ff', text: '#9bd0ff', fg: '#06121f' },
+  { key: 'mint', name: 'Mint', accent: '#38d9a9', text: '#8ef0d2', fg: '#04150f' },
+  { key: 'amber', name: 'Amber', accent: '#ffb347', text: '#ffd28a', fg: '#1c1102' },
+  { key: 'rose', name: 'Rose', accent: '#ff6b9d', text: '#ffa8c6', fg: '#22060f' },
+  { key: 'violet', name: 'Violet', accent: '#a78bfa', text: '#cdbcff', fg: '#0d0720' },
+]
+
+function getMoodForHour(hour: number): Mood {
+  if (hour >= 5 && hour < 11) return MOODS[0]
+  if (hour >= 11 && hour < 17) return MOODS[1]
+  if (hour >= 17 && hour < 20) return MOODS[2]
+  if (hour >= 20 && hour < 24) return MOODS[3]
+  return MOODS[4]
+}
+
+function hexToRgb(color: string): [number, number, number] | null {
+  const c = String(color || '').trim()
+  let m = c.match(/^#([0-9a-f]{3})$/i)
+  if (m) return [parseInt(m[1][0] + m[1][0], 16), parseInt(m[1][1] + m[1][1], 16), parseInt(m[1][2] + m[1][2], 16)]
+  m = c.match(/^#([0-9a-f]{6})$/i)
+  if (m) return [parseInt(m[1].slice(0, 2), 16), parseInt(m[1].slice(2, 4), 16), parseInt(m[1].slice(4, 6), 16)]
+  m = c.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i)
+  if (m) return [Number(m[1]), Number(m[2]), Number(m[3])]
+  return null
+}
+
+function rgbToHex(r: number, g: number, b: number): string {
+  return (
+    '#' +
+    [r, g, b].map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('')
+  )
+}
+
+function normalizeHex(color: string, fallback = '#ff7b24'): string {
+  const rgb = hexToRgb(color)
+  return rgb ? rgbToHex(rgb[0], rgb[1], rgb[2]) : fallback
+}
+
+function lightenHex(hex: string, amount: number): string {
+  const rgb = hexToRgb(hex)
+  if (!rgb) return hex
+  return rgbToHex(
+    rgb[0] + (255 - rgb[0]) * amount,
+    rgb[1] + (255 - rgb[1]) * amount,
+    rgb[2] + (255 - rgb[2]) * amount
+  )
+}
+
+function fgForHex(hex: string): string {
+  const rgb = hexToRgb(hex)
+  if (!rgb) return '#ffffff'
+  const lum = (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) / 255
+  return lum > 0.58 ? '#0d0907' : '#ffffff'
+}
+
+const CLOCK_FONTS: { label: string; value: string }[] = [
+  { label: 'Theme default', value: '' },
+  { label: 'Anton', value: "'Anton', sans-serif" },
+  { label: 'Bebas Neue', value: "'Bebas Neue', sans-serif" },
+  { label: 'Oswald', value: "'Oswald', sans-serif" },
+  { label: 'Montserrat', value: "'Montserrat', sans-serif" },
+  { label: 'Syne', value: "'Syne', sans-serif" },
+  { label: 'Playfair Display', value: "'Playfair Display', serif" },
+  { label: 'Caveat', value: "'Caveat', cursive" },
+  { label: 'JetBrains Mono', value: "'JetBrains Mono', monospace" },
+]
+
+const DEFAULT_ACCENT_SWATCHES = [
+  '#ff7b24', '#ffb347', '#ff6b9d', '#f43f5e', '#a78bfa',
+  '#6366f1', '#4aa8ff', '#38d9a9', '#4ade80', '#facc15',
+]
+
+// Only local-library files, blob files and 30-second previews may crossfade
+function isCrossfadeEligible(t: Track | null | undefined): boolean {
+  if (!t) return false
+  const s = t.src || ''
+  return (
+    s.startsWith('sonix-media://local/') ||
+    s.startsWith('blob:') ||
+    /audio-ssl\.itunes\.apple\.com/i.test(s)
+  )
+}
+
+function overlayArtUrl(art: string): string {
+  if (!art) return ''
+  if (art.startsWith('sonix-media://art/')) {
+    return `http://127.0.0.1:45679/art/${art.slice('sonix-media://art/'.length)}`
+  }
+  if (art.startsWith('blob:')) return ''
+  return art
+}
+
+// Internal row drags must never be mistaken for dropped files by the stage handler
+function isInternalRowDrag(e: React.DragEvent): boolean {
+  try {
+    return Array.from(e.dataTransfer.types || []).includes('application/x-sonix-row')
+  } catch {
+    return false
+  }
+}
+function hasDraggedFiles(e: React.DragEvent): boolean {
+  try {
+    return Array.from(e.dataTransfer.types || []).includes('Files')
+  } catch {
+    return false
+  }
+}
+
 function loadResume(): ResumeData | null {
   try {
     const raw = localStorage.getItem(LS_RESUME)
@@ -629,7 +936,30 @@ type SonixApi = {
   trackChanged: (info: { title: string; artist: string; art: string }) => void
   discordConnect: (clientId: string) => void
   discordActivity: (a: DiscordActivity | null) => void
-  onMediaCommand: (cb: (cmd: 'toggle' | 'next' | 'prev') => void) => () => void
+  onMediaCommand: (cb: (cmd: MediaCommand) => void) => () => void
+  // Round 3 system features
+  getLoginItem: () => Promise<{ supported: boolean; enabled: boolean; error?: string }>
+  setLoginItem: (
+    enabled: boolean
+  ) => Promise<{ ok: boolean; supported: boolean; enabled: boolean; error?: string }>
+  setHotkeys: (enabled: boolean) => Promise<{ ok: boolean; enabled: boolean; failed: string[] }>
+  exportBackup: (
+    content: string,
+    name?: string
+  ) => Promise<{ ok: boolean; canceled?: boolean; filePath?: string; error?: string }>
+  importBackup: () => Promise<{
+    ok: boolean
+    canceled?: boolean
+    filePath?: string
+    content?: string
+    error?: string
+  }>
+  // Round 4 OBS overlay
+  configureOverlay: (
+    enabled: boolean,
+    state?: Partial<OverlayState>
+  ) => Promise<{ running: boolean; url: string; error?: string }>
+  updateOverlay: (state: Partial<OverlayState>) => void
 }
 type DiscordActivity = {
   title: string
@@ -677,17 +1007,24 @@ const LibraryPanel = memo(function LibraryPanel({
   tracks,
   empty,
   onPlay,
+  onMenu,
 }: {
   tracks: LibTrack[]
   empty: string
   onPlay: (list: LibTrack[], index: number) => void
+  onMenu?: (e: React.MouseEvent, t: LibTrack) => void
 }) {
   if (!tracks.length) return <div className="lib-empty">{empty}</div>
   const shown = tracks.slice(0, 150)
   return (
     <div className="lib-list">
       {shown.map((t, i) => (
-        <div className="lib-row" key={t.id} onClick={() => onPlay(tracks, i)}>
+        <div
+          className="lib-row"
+          key={t.id}
+          onClick={() => onPlay(tracks, i)}
+          onContextMenu={(e) => onMenu?.(e, t)}
+        >
           <img
             loading="lazy"
             src={libArt(t)}
@@ -704,6 +1041,18 @@ const LibraryPanel = memo(function LibraryPanel({
             </div>
           </div>
           <div className="lib-dur">{libFmt(t.dur)}</div>
+          {onMenu && (
+            <button
+              className="lib-row-btn"
+              title="Song options (add to queue or playlist)"
+              onClick={(e) => {
+                e.stopPropagation()
+                onMenu(e, t)
+              }}
+            >
+              <Icon name="more" size={15} />
+            </button>
+          )}
         </div>
       ))}
       {tracks.length > shown.length && (
@@ -1099,6 +1448,7 @@ const CoverCard = memo(function CoverCard({ t, i, d, onPick }: CoverCardProps) {
 export default function App() {
   const audioRef = useRef<HTMLAudioElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const lrcInputRef = useRef<HTMLInputElement>(null)
 
   // Web Audio API refs for Real Beat-Reactive Visualizer + DSP Bass Boost Studio
   const audioCtxRef = useRef<AudioContext | null>(null)
@@ -1169,6 +1519,8 @@ export default function App() {
   const [freqBars, setFreqBars] = useState<number[]>(() => Array(28).fill(8))
   const [bassPulse, setBassPulse] = useState(0)
   const [beatReactiveGlow, setBeatReactiveGlow] = useState(savedPrefs.beatReactiveGlow ?? true)
+  const [beatBg, setBeatBg] = useState<boolean>(savedPrefs.beatBg ?? true)
+  const [moodOn, setMoodOn] = useState<boolean>(savedPrefs.moodOn ?? false)
   const [artBounceEnabled, setArtBounceEnabled] = useState<boolean>(savedPrefs.artBounceEnabled ?? true)
   const [embersEnabled, setEmbersEnabled] = useState(savedPrefs.embersEnabled ?? true)
   const [lyricFocus, setLyricFocus] = useState<boolean>(savedPrefs.lyricFocus ?? true)
@@ -1179,11 +1531,43 @@ export default function App() {
   const [libTracks, setLibTracks] = useState<LibTrack[]>([])
   const [libScan, setLibScan] = useState<{ done: number; total: number } | null>(null)
   const [libQuery, setLibQuery] = useState('')
+  const [libTab, setLibTab] = useState<'songs' | 'playlists' | 'favorites'>('songs')
+  const [playlists, setPlaylists] = useState<Playlist[]>(loadPlaylists)
+  const [openPlaylistId, setOpenPlaylistId] = useState<string | null>(null)
+  const [editingPlaylistId, setEditingPlaylistId] = useState<string | null>(null)
+  const [editingPlaylistName, setEditingPlaylistName] = useState('')
+  const [newPlaylistName, setNewPlaylistName] = useState('')
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null)
+  const [rowMenu, setRowMenu] = useState<RowMenuState | null>(null)
+  const [rowSubOpen, setRowSubOpen] = useState(false)
+  const [rowDrag, setRowDrag] = useState<RowDragState | null>(null)
+  const rowDragRef = useRef<{ list: string; from: number } | null>(null)
   const [closeToTray, setCloseToTray] = useState<boolean>(savedPrefs.closeToTray ?? true)
   const [notifyOn, setNotifyOn] = useState<boolean>(savedPrefs.notifyOn ?? true)
   const [discordOn, setDiscordOn] = useState<boolean>(savedPrefs.discordOn ?? false)
   const [discordId, setDiscordId] = useState<string>(savedPrefs.discordId ?? '')
-  const mediaCmdRef = useRef<(c: 'toggle' | 'next' | 'prev') => void>(() => {})
+
+  // Round 2: Style editor (manual accent, glow strength, clock font, named presets)
+  const [styleAccent, setStyleAccent] = useState<string>(savedStyle.accent)
+  const [glowK, setGlowK] = useState<number>(savedStyle.glowK)
+  const [clockFont, setClockFont] = useState<string>(savedStyle.clockFont)
+  const [stylePresets, setStylePresets] = useState<StylePreset[]>(savedStyle.presets)
+  const [presetName, setPresetName] = useState('')
+
+  // Round 3: System (start with Windows, global hotkeys, backup/restore)
+  const [loginSupported, setLoginSupported] = useState(false)
+  const [loginEnabled, setLoginEnabled] = useState<boolean>(savedPrefs.startWithWindows ?? false)
+  const [hotkeysOn, setHotkeysOn] = useState<boolean>(savedPrefs.hotkeysOn ?? true)
+  const [hotkeyReport, setHotkeyReport] = useState<{ ok: boolean; enabled: boolean; failed: string[] } | null>(null)
+  const [pendingWipe, setPendingWipe] = useState(false)
+
+  // Round 4: OBS overlay + crossfade
+  const [overlayOn, setOverlayOn] = useState<boolean>(savedPrefs.overlayOn ?? false)
+  const [overlayStatus, setOverlayStatus] = useState<{ running: boolean; url: string; error?: string } | null>(null)
+  const [crossfade, setCrossfade] = useState<number>(typeof savedPrefs.crossfade === 'number' ? savedPrefs.crossfade : 0)
+
+  const [helpOpen, setHelpOpen] = useState(false)
+  const mediaCmdRef = useRef<(c: MediaCommand) => void>(() => {})
   const exportCardRef = useRef<() => void>(() => {})
   const libPlayRef = useRef<(list: LibTrack[], index: number, shuffled?: boolean) => void>(() => {})
   const onLibPlay = useCallback((list: LibTrack[], index: number) => libPlayRef.current(list, index), [])
@@ -1194,6 +1578,12 @@ export default function App() {
   }, [libTracks, libQuery])
   const beatMapRef = useRef<{ onsets: Float32Array; stepSec: number } | null>(null)
   const pulseRef = useRef(0)
+  // Crossfade: outgoing tail audio element + latest settings for the 60fps loop
+  const fadeAudioRef = useRef<HTMLAudioElement | null>(null)
+  const fadeTimerRef = useRef<number | null>(null)
+  const crossfadingRef = useRef(false)
+  const effectiveVolRef = useRef(0)
+  const xfadeRef = useRef<{ sec: number; start: () => void }>({ sec: 0, start: () => {} })
 
   // Offline Download & Drag-Drop state
   const [downloadingTrack, setDownloadingTrack] = useState(false)
@@ -1203,7 +1593,7 @@ export default function App() {
 
   // Settings & GitHub Updater Modal state
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const [settingsTab, setSettingsTab] = useState<'general' | 'storage' | 'updates'>('general')
+  const [settingsTab, setSettingsTab] = useState<'general' | 'style' | 'system' | 'storage' | 'updates'>('general')
   const [ghRepo, setGhRepo] = useState(savedPrefs.ghRepo || 'JohnssNoww001/ibaila')
   const [updateStatus, setUpdateStatus] = useState<'idle' | 'checking' | 'latest' | 'available' | 'error'>('idle')
   const [latestRelease, setLatestRelease] = useState<{ tag: string; notes: string; url: string; exeUrl?: string } | null>(null)
@@ -1312,6 +1702,21 @@ export default function App() {
   }, [likedTracks])
 
   useEffect(() => {
+    try {
+      localStorage.setItem(LS_PLAYLISTS, JSON.stringify(playlists))
+    } catch {}
+  }, [playlists])
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        LS_STYLE,
+        JSON.stringify({ accent: styleAccent, glowK, clockFont, presets: stylePresets })
+      )
+    } catch {}
+  }, [styleAccent, glowK, clockFont, stylePresets])
+
+  useEffect(() => {
     localStorage.setItem(
       LS_PREFS,
       JSON.stringify({
@@ -1326,6 +1731,8 @@ export default function App() {
         trebleGain,
         playbackSpeed,
         beatReactiveGlow,
+        beatBg,
+        moodOn,
         artBounceEnabled,
         embersEnabled,
         lyricFocus,
@@ -1335,6 +1742,10 @@ export default function App() {
         discordOn,
         discordId,
         ghRepo,
+        hotkeysOn,
+        startWithWindows: loginEnabled,
+        overlayOn,
+        crossfade,
       })
     )
   }, [
@@ -1349,6 +1760,8 @@ export default function App() {
     trebleGain,
     playbackSpeed,
     beatReactiveGlow,
+    beatBg,
+    moodOn,
     artBounceEnabled,
     embersEnabled,
     lyricFocus,
@@ -1358,6 +1771,10 @@ export default function App() {
     discordOn,
     discordId,
     ghRepo,
+    hotkeysOn,
+    loginEnabled,
+    overlayOn,
+    crossfade,
   ])
 
   useEffect(() => {
@@ -1454,6 +1871,73 @@ export default function App() {
     return api.onMediaCommand((c) => mediaCmdRef.current(c))
   }, [])
 
+  // Row options menu: close on outside click, scroll, resize or Escape
+  useEffect(() => {
+    if (!rowMenu) return
+    const close = () => {
+      setRowMenu(null)
+      setRowSubOpen(false)
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation()
+        close()
+      }
+    }
+    window.addEventListener('mousedown', close)
+    window.addEventListener('resize', close)
+    window.addEventListener('scroll', close, true)
+    window.addEventListener('keydown', onKey, true)
+    return () => {
+      window.removeEventListener('mousedown', close)
+      window.removeEventListener('resize', close)
+      window.removeEventListener('scroll', close, true)
+      window.removeEventListener('keydown', onKey, true)
+    }
+  }, [rowMenu])
+
+  // Leaving the library resets its playlists sub-view
+  useEffect(() => {
+    if (!libOpen) {
+      setOpenPlaylistId(null)
+      setEditingPlaylistId(null)
+      setPendingDeleteId(null)
+    }
+  }, [libOpen])
+
+  // Start with Windows: read the real Windows setting once at launch
+  useEffect(() => {
+    const api = window.sonix
+    if (!api?.getLoginItem) return
+    api
+      .getLoginItem()
+      .then((r) => {
+        setLoginSupported(!!r.supported)
+        setLoginEnabled(!!r.enabled)
+      })
+      .catch(() => {})
+  }, [])
+
+  // Global hotkeys: (re)register whenever the toggle changes
+  useEffect(() => {
+    const api = window.sonix
+    if (!api?.setHotkeys) return
+    let cancelled = false
+    api
+      .setHotkeys(hotkeysOn)
+      .then((r) => {
+        if (cancelled) return
+        setHotkeyReport(r)
+        if (hotkeysOn && r.failed && r.failed.length > 0) {
+          showToast(`Some global hotkeys were already taken: ${r.failed.join(', ')}`)
+        }
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [hotkeysOn])
+
   // Song changed: update the tray tooltip and (when the window is hidden or unfocused) show a pop-up
   useEffect(() => {
     const t = playingTrack
@@ -1536,15 +2020,25 @@ export default function App() {
   }, [sleepRemaining, volume, muted])
 
   const baseTheme = THEMES[themeId]
-  const activeAccent = autoColor && dynColors ? dynColors.accent : baseTheme.accent
-  const activeText = autoColor && dynColors ? dynColors.text : baseTheme.text
-  const activeFg = autoColor && dynColors ? dynColors.fg : baseTheme.fg
+  const currentMood = getMoodForHour(nowDate.getHours())
+  const manualAccent = styleAccent ? normalizeHex(styleAccent, '') : ''
+  const resolvedColors = manualAccent
+    ? { accent: manualAccent, text: lightenHex(manualAccent, 0.28), fg: fgForHex(manualAccent) }
+    : moodOn
+    ? { accent: currentMood.accent, text: currentMood.text, fg: currentMood.fg }
+    : autoColor && dynColors
+    ? dynColors
+    : { accent: baseTheme.accent, text: baseTheme.text, fg: baseTheme.fg }
+  const activeAccent = resolvedColors.accent
+  const activeText = resolvedColors.text
+  const activeFg = resolvedColors.fg
 
   const lines = lyricVersions[lyricVerIdx] || []
   const displayTrack = playingTrack ?? results[focusIdx]
   const totalDur = duration > 0 ? duration : displayTrack?.dur || 200
   const progress = Math.min(1, Math.max(0, time / Math.max(1, totalDur)))
   const effectiveVol = muted ? 0 : volume
+  effectiveVolRef.current = effectiveVol
   const isSidebarShown = themeId !== 4 && themeId !== 9 && sidebarVisible
   const sbClass = isSidebarShown ? '' : ' no-sidebar'
 
@@ -1577,22 +2071,49 @@ export default function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName
-      if (tag === 'INPUT' || tag === 'TEXTAREA') {
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
         if (e.key === 'Escape') {
           setSearchModalOpen(false)
           setSuggestions([])
         }
         return
       }
-      if (e.code === 'Space') {
+      const plain = !e.ctrlKey && !e.metaKey && !e.altKey
+      if (e.key === 'Escape') {
+        setSearchModalOpen(false)
+        setHelpOpen(false)
+        setSyncPopupOpen(false)
+        setFxOpen(false)
+        return
+      }
+      // Don't let player shortcuts fire while a full pop-up is covering the stage
+      if (settingsOpen || libOpen || helpOpen) return
+      if (plain && e.code === 'Space') {
         e.preventDefault()
         togglePlay()
+      } else if (plain && e.key === 'ArrowRight') {
+        e.preventDefault()
+        seekBy(5)
+      } else if (plain && e.key === 'ArrowLeft') {
+        e.preventDefault()
+        seekBy(-5)
+      } else if (plain && e.key === 'ArrowUp') {
+        e.preventDefault()
+        changeVolume(volume + 0.05)
+      } else if (plain && e.key === 'ArrowDown') {
+        e.preventDefault()
+        changeVolume(volume - 0.05)
       } else if (e.key === '/' || (e.ctrlKey && e.key.toLowerCase() === 'f')) {
         e.preventDefault()
         setSearchModalOpen((o) => !o)
-      } else if (e.key.toLowerCase() === 'l') {
+      } else if (plain && e.key.toLowerCase() === 'l') {
         setLyricsMode((o) => !o)
-      } else if (e.key >= '1' && e.key <= '9') {
+      } else if (plain && e.key.toLowerCase() === 'm') {
+        toggleMute()
+      } else if (plain && e.key === '?') {
+        e.preventDefault()
+        setHelpOpen((o) => !o)
+      } else if (plain && e.key >= '1' && e.key <= '9') {
         setThemeId(Number(e.key) as ThemeId)
       }
     }
@@ -1675,6 +2196,18 @@ export default function App() {
 
       if (playing && a) {
         const curTime = a.currentTime
+        // Crossfade: start blending into the next local-library song shortly before this one ends
+        const xf = xfadeRef.current
+        if (
+          !crossfadingRef.current &&
+          xf.sec > 0 &&
+          Number.isFinite(a.duration) &&
+          a.duration > xf.sec + 2 &&
+          curTime >= a.duration - xf.sec &&
+          curTime < a.duration - 0.05
+        ) {
+          xf.start()
+        }
         const boost = Math.max(0, bassGain) / 12 // 0 to 1 scaling based on bassGain
 
         let kick = 0
@@ -1795,12 +2328,21 @@ export default function App() {
     setLyricVersions([])
     setLyricVerIdx(0)
     if (playingTrack) {
-      setLoadingLyrics(true)
+      const customText = loadCustomLrc()[playingTrack.id]
+      const customParsed = customText ? parseLrc(customText) : []
+      if (customParsed.length) {
+        setLyricVersions([customParsed])
+        setLoadingLyrics(false)
+      } else {
+        setLoadingLyrics(true)
+      }
       getLyricsVersions(playingTrack).then((vers) => {
-        if (!cancelled) {
-          setLyricVersions(vers)
-          setLoadingLyrics(false)
-        }
+        if (cancelled) return
+        const latestCustom = loadCustomLrc()[playingTrack.id]
+        const latestParsed = latestCustom ? parseLrc(latestCustom) : []
+        const merged = latestParsed.length ? [latestParsed, ...vers] : vers
+        setLyricVersions(merged)
+        setLoadingLyrics(false)
       })
     }
     return () => {
@@ -1835,13 +2377,89 @@ export default function App() {
     }
   }
 
-  function playTrack(t: Track, idx?: number) {
+  // ── Crossfade helpers: only local-library files, blob files and previews ──
+  function stopFadeTail() {
+    if (fadeTimerRef.current !== null) {
+      window.clearInterval(fadeTimerRef.current)
+      fadeTimerRef.current = null
+    }
+    const f = fadeAudioRef.current
+    if (f) {
+      try {
+        f.pause()
+        f.removeAttribute('src')
+        f.load()
+      } catch {}
+      fadeAudioRef.current = null
+    }
+    crossfadingRef.current = false
+  }
+
+  function computeAutoNext(): { track: Track; index: number } | null {
+    if (repeatMode === 'one') return null
+    const list = activeSidebarList.length ? activeSidebarList : results
+    if (!list.length || !playingTrack) return null
+    const curIdx = list.findIndex((r) => r.id === playingTrack.id)
+    if (curIdx === -1) return null
+    if (shuffle && list.length > 1) {
+      let randIdx = curIdx
+      while (randIdx === curIdx) randIdx = Math.floor(Math.random() * list.length)
+      return { track: list[randIdx], index: randIdx }
+    }
+    if (curIdx >= list.length - 1) {
+      if (repeatMode === 'all') return { track: list[0], index: 0 }
+      return null
+    }
+    return { track: list[curIdx + 1], index: curIdx + 1 }
+  }
+
+  function startCrossfade() {
+    const a = audioRef.current
+    const cur = playingTrack
+    const sec = crossfade
+    if (!a || !cur || crossfadingRef.current || sec <= 0) return
+    if (!isCrossfadeEligible(cur)) return
+    const remaining = (a.duration || 0) - a.currentTime
+    if (!(remaining > 0) || remaining > sec + 0.8) return
+    const nx = computeAutoNext()
+    if (!nx || nx.track.id === cur.id || !isCrossfadeEligible(nx.track)) return
+    // Park the outgoing song on a second Audio element so its tail can fade out
+    stopFadeTail()
+    const tail = new Audio()
+    tail.src = a.currentSrc || a.src
+    try {
+      tail.currentTime = a.currentTime
+    } catch {}
+    tail.volume = a.volume
+    tail.playbackRate = a.playbackRate
+    ;(tail as any).preservesPitch = (a as any).preservesPitch
+    fadeAudioRef.current = tail
+    crossfadingRef.current = true
+    tail.play().catch(() => {})
+    playTrack(nx.track, nx.index, {
+      fadeInSec: sec,
+      tail,
+      fadeOutSec: Math.min(sec, Math.max(0.6, remaining)),
+    })
+  }
+
+  function playTrack(
+    t: Track,
+    idx?: number,
+    xfade?: { fadeInSec: number; tail: HTMLAudioElement; fadeOutSec: number }
+  ) {
     const a = audioRef.current
     if (!a || !t) return
     ensureWebAudioGraph()
     if (audioCtxRef.current?.state === 'suspended') {
       audioCtxRef.current.resume()
     }
+    // A manual song change ends any fade that is still running
+    if (fadeTimerRef.current !== null) {
+      window.clearInterval(fadeTimerRef.current)
+      fadeTimerRef.current = null
+    }
+    if (!xfade) stopFadeTail()
     setSuggestions([])
     const targetIdx = typeof idx === 'number' ? idx : results.findIndex((r) => r.id === t.id)
     if (targetIdx !== -1) setFocusIdx(targetIdx)
@@ -1850,7 +2468,8 @@ export default function App() {
     setLoadingAudio(true)
     setMsg('Loading full stream…')
     a.src = t.src
-    a.volume = muted ? 0 : volume
+    const fadeInMs = xfade ? Math.max(300, xfade.fadeInSec * 1000) : 0
+    a.volume = xfade ? 0 : muted ? 0 : volume
     a.playbackRate = playbackSpeed
     const rs = resumeAtRef.current
     resumeAtRef.current = null
@@ -1874,13 +2493,42 @@ export default function App() {
         setLoadingAudio(false)
         setMsg('Could not play stream.')
       })
+    if (xfade) {
+      const tail = xfade.tail
+      const startOut = tail.volume
+      const outMs = Math.max(300, xfade.fadeOutSec * 1000)
+      const t0 = performance.now()
+      const step = () => {
+        const elapsed = performance.now() - t0
+        const pIn = Math.min(1, elapsed / fadeInMs)
+        const pOut = Math.min(1, elapsed / outMs)
+        a.volume = Math.max(0, Math.min(1, effectiveVolRef.current * pIn))
+        tail.volume = Math.max(0, Math.min(1, startOut * (1 - pOut)))
+        if (pIn >= 1 && pOut >= 1) {
+          if (fadeTimerRef.current !== null) {
+            window.clearInterval(fadeTimerRef.current)
+            fadeTimerRef.current = null
+          }
+          a.volume = effectiveVolRef.current
+          try {
+            tail.pause()
+            tail.removeAttribute('src')
+            tail.load()
+          } catch {}
+          if (fadeAudioRef.current === tail) fadeAudioRef.current = null
+          crossfadingRef.current = false
+        }
+      }
+      fadeTimerRef.current = window.setInterval(step, 40)
+      step()
+    }
   }
 
   // Fetch Endless Auto-Radio Tracks for current song
   async function fetchRadioMixForCurrent(autoPlayFirst = false) {
     const seed = playingTrack ?? results[focusIdx]
     if (!seed) return
-    showToast(`📻 Building Endless Radio Mix for "${seed.title}"…`)
+    showToast(`Building Endless Radio Mix for "${seed.title}"…`)
     try {
       const param = seed.videoId
         ? `id=${enc(seed.videoId)}`
@@ -1894,7 +2542,7 @@ export default function App() {
           const fresh = mapped.filter((x) => !seen.has(x.id))
           return [...prev, ...fresh]
         })
-        showToast(`📻 Added ${mapped.length} radio tracks to your queue!`)
+        showToast(`Added ${mapped.length} radio tracks to your queue!`)
         if (autoPlayFirst && mapped[0]) {
           playTrack(mapped[0])
         }
@@ -1911,7 +2559,7 @@ export default function App() {
     const target = displayTrack
     if (!target || downloadingTrack) return
     setDownloadingTrack(true)
-    showToast(`⬇ Saving "${target.title}" to offline library…`)
+    showToast(`Saving "${target.title}" to offline library…`)
     try {
       const qParam = `${target.artist} - ${target.title}`
       const res = await fetch(
@@ -1920,34 +2568,38 @@ export default function App() {
       const data = await res.json()
       if (data.ok) {
         setDownloadsFolder(data.folder)
-        showToast(`✅ Saved "${data.file}" to Offline Library!`)
+        showToast(`Saved "${data.file}" to Offline Library!`)
       } else {
-        showToast(`⚠️ Download failed: ${data.error || 'Unknown error'}`)
+        showToast(`Download failed: ${data.error || 'Unknown error'}`)
       }
     } catch {
-      showToast('⚠️ Download failed — check local server.')
+      showToast('Download failed — check local server.')
     } finally {
       setDownloadingTrack(false)
     }
   }
 
-  // Handle Local File Drag-and-Drop or File Picker (.mp3/.wav/.m4a, .mp4/.webm, .jpg/.png)
+  // Handle Local File Drag-and-Drop or File Picker (.mp3/.wav/.m4a, .mp4/.webm, .jpg/.png, .lrc)
   function handleLocalFiles(files: FileList | null) {
     if (!files || !files.length) return
     const newTracks: Track[] = []
 
     Array.from(files).forEach((file) => {
+      if (/\.lrc$/i.test(file.name)) {
+        handleLrcFile(file)
+        return
+      }
       const objUrl = URL.createObjectURL(file)
       if (file.type.startsWith('video/') || /\.(mp4|webm|mkv)$/i.test(file.name)) {
         setCustomVideoUrl(objUrl)
         setVideoMode(true)
         setVidFailed(false)
-        showToast(`🎬 Loaded custom video loop: ${file.name}`)
+        showToast(`Loaded custom video loop: ${file.name}`)
       } else if (file.type.startsWith('image/') || /\.(png|jpe?g|webp|gif)$/i.test(file.name)) {
         if (playingTrack) {
           setPlayingTrack({ ...playingTrack, art: objUrl })
         }
-        showToast(`🖼️ Loaded custom cover art: ${file.name}`)
+        showToast(`Loaded custom cover art: ${file.name}`)
       } else if (file.type.startsWith('audio/') || /\.(mp3|wav|m4a|ogg|flac)$/i.test(file.name)) {
         const cleanName = file.name.replace(/\.[^/.]+$/, '')
         const parts = cleanName.includes(' - ') ? cleanName.split(' - ') : ['Local Studio', cleanName]
@@ -1969,7 +2621,7 @@ export default function App() {
       setResults((prev) => [...newTracks, ...prev])
       setFocusIdx(0)
       playTrack(newTracks[0], 0)
-      showToast(`🎵 Playing local track: ${newTracks[0].title}`)
+      showToast(`Playing local track: ${newTracks[0].title}`)
     }
   }
 
@@ -2101,6 +2753,17 @@ export default function App() {
     setTime(a.currentTime)
   }
 
+  function seekBy(deltaSec: number) {
+    const a = audioRef.current
+    if (!a) return
+    const dur = Number.isFinite(a.duration) && a.duration > 0 ? a.duration : totalDur
+    const next = Math.max(0, Math.min(dur, a.currentTime + deltaSec))
+    try {
+      a.currentTime = next
+    } catch {}
+    setTime(next)
+  }
+
   function changeVolume(newVol: number) {
     const v = Math.max(0, Math.min(1, newVol))
     setVolume(v)
@@ -2125,6 +2788,262 @@ export default function App() {
         return prev.filter((item) => item.id !== t.id)
       }
     })
+  }
+
+  function playTrackList(list: Track[], index: number, shuffled = false) {
+    if (!list.length) return
+    let queue = list.slice(0, 500)
+    let startIdx = Math.max(0, Math.min(queue.length - 1, index))
+    if (shuffled) {
+      for (let i = queue.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1))
+        ;[queue[i], queue[j]] = [queue[j], queue[i]]
+      }
+      startIdx = 0
+    }
+    setSidebarTab('queue')
+    setResults(queue)
+    setFocusIdx(startIdx)
+    setLibOpen(false)
+    playTrack(queue[startIdx], startIdx)
+  }
+
+  // ── Playlists (saved in localStorage as full track objects) ──
+  function autoPlaylistName() {
+    const names = new Set(playlists.map((p) => p.name.trim().toLowerCase()))
+    let n = playlists.length + 1
+    while (names.has(`playlist ${n}`)) n++
+    return `Playlist ${n}`
+  }
+  function makePlaylistId() {
+    return `pl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
+  }
+  function createPlaylist(name?: string, firstTrack?: Track): string {
+    const clean = (name ?? '').trim() || autoPlaylistName()
+    const pl: Playlist = { id: makePlaylistId(), name: clean, tracks: firstTrack ? [firstTrack] : [] }
+    setPlaylists((prev) => [...prev, pl])
+    return pl.id
+  }
+  function createPlaylistFromInput() {
+    const clean = newPlaylistName.trim()
+    if (!clean) {
+      showToast('Type a name for the new playlist first')
+      return
+    }
+    if (playlists.some((p) => p.name.trim().toLowerCase() === clean.toLowerCase())) {
+      showToast(`A playlist called "${clean}" already exists`)
+      return
+    }
+    createPlaylist(clean)
+    setNewPlaylistName('')
+    showToast(`Created playlist "${clean}"`)
+  }
+  function renamePlaylist(id: string, rawName: string) {
+    const name = rawName.trim()
+    if (!name) return
+    setPlaylists((prev) => prev.map((p) => (p.id === id ? { ...p, name } : p)))
+  }
+  function commitPlaylistRename() {
+    if (!editingPlaylistId) return
+    const name = editingPlaylistName.trim()
+    if (name) renamePlaylist(editingPlaylistId, name)
+    setEditingPlaylistId(null)
+  }
+  function deletePlaylist(id: string) {
+    const hit = playlists.find((p) => p.id === id)
+    if (!hit) return
+    setPlaylists((prev) => prev.filter((p) => p.id !== id))
+    if (openPlaylistId === id) setOpenPlaylistId(null)
+    if (editingPlaylistId === id) setEditingPlaylistId(null)
+    if (rowMenu?.playlistId === id) closeRowMenu()
+    setPendingDeleteId(null)
+    showToast(`Deleted playlist "${hit.name}"`)
+  }
+  function addTrackToPlaylist(plId: string, t: Track): boolean {
+    const pl = playlists.find((p) => p.id === plId)
+    if (!pl) return false
+    if (pl.tracks.some((x) => x.id === t.id)) {
+      showToast(`"${t.title}" is already in "${pl.name}"`)
+      return false
+    }
+    setPlaylists((prev) => prev.map((p) => (p.id === plId ? { ...p, tracks: [...p.tracks, t] } : p)))
+    showToast(`Added "${t.title}" to "${pl.name}"`)
+    return true
+  }
+  function addTrackToNewPlaylist(t: Track): string {
+    const name = autoPlaylistName()
+    const pl: Playlist = { id: makePlaylistId(), name, tracks: [t] }
+    setPlaylists((prev) => [...prev, pl])
+    showToast(`Created "${name}" with "${t.title}"`)
+    return pl.id
+  }
+  function removeTrackFromPlaylist(plId: string, trackId: string) {
+    setPlaylists((prev) =>
+      prev.map((p) => (p.id === plId ? { ...p, tracks: p.tracks.filter((x) => x.id !== trackId) } : p))
+    )
+  }
+  function reorderPlaylistTracks(plId: string, from: number, to: number) {
+    if (from === to) return
+    setPlaylists((prev) =>
+      prev.map((p) => {
+        if (p.id !== plId) return p
+        if (from < 0 || to < 0 || from >= p.tracks.length || to >= p.tracks.length) return p
+        const tracks = p.tracks.slice()
+        const [item] = tracks.splice(from, 1)
+        tracks.splice(to, 0, item)
+        return { ...p, tracks }
+      })
+    )
+  }
+  function reorderPlaylists(from: number, to: number) {
+    if (from === to) return
+    setPlaylists((prev) => {
+      if (from < 0 || to < 0 || from >= prev.length || to >= prev.length) return prev
+      const next = prev.slice()
+      const [item] = next.splice(from, 1)
+      next.splice(to, 0, item)
+      return next
+    })
+  }
+  function playPlaylist(pl: Playlist, shuffled = false) {
+    if (!pl.tracks.length) {
+      showToast('This playlist is empty')
+      return
+    }
+    playTrackList(pl.tracks, 0, shuffled)
+    showToast(`${shuffled ? 'Shuffling' : 'Playing'} playlist "${pl.name}"`)
+  }
+
+  // ── Queue editing ──
+  function endRowDrag() {
+    rowDragRef.current = null
+    setRowDrag(null)
+  }
+  function moveQueueItem(from: number, to: number) {
+    const list = results
+    const item = list[from]
+    if (!item || from === to) return
+    if (playingTrack?.id === item.id) {
+      showToast("The song that's playing stays in place")
+      return
+    }
+    const clampedTo = Math.max(0, Math.min(list.length - 1, to))
+    if (clampedTo === from) return
+    const next = list.slice()
+    next.splice(from, 1)
+    next.splice(clampedTo, 0, item)
+    const focusId = list[focusIdx]?.id
+    setResults(next)
+    if (focusId) {
+      const fi = next.findIndex((r) => r.id === focusId)
+      if (fi >= 0) setFocusIdx(fi)
+    }
+  }
+  function addToQueueEnd(t: Track) {
+    if (results.some((r) => r.id === t.id)) {
+      showToast(`"${t.title}" is already in the queue`)
+      return
+    }
+    setResults((prev) => [...prev, t])
+    showToast(`Added "${t.title}" to the queue`)
+  }
+  function putNextInQueue(t: Track) {
+    if (playingTrack?.id === t.id) {
+      showToast('That song is already playing')
+      return
+    }
+    const without = results.filter((r) => r.id !== t.id)
+    const cur = playingTrack ? without.findIndex((r) => r.id === playingTrack.id) : -1
+    const at = cur >= 0 ? cur + 1 : 0
+    const next = [...without.slice(0, at), t, ...without.slice(at)]
+    const focusId = results[focusIdx]?.id
+    setResults(next)
+    if (focusId) {
+      const fi = next.findIndex((r) => r.id === focusId)
+      if (fi >= 0) setFocusIdx(fi)
+      else setFocusIdx(Math.min(at, next.length - 1))
+    } else {
+      setFocusIdx(at)
+    }
+    showToast(`Playing next: "${t.title}"`)
+  }
+  function removeFromQueue(t: Track) {
+    if (playingTrack?.id === t.id) {
+      showToast("Can't remove the song that's playing")
+      return
+    }
+    const idx = results.findIndex((r) => r.id === t.id)
+    if (idx < 0) return
+    const next = results.filter((r) => r.id !== t.id)
+    const focusId = results[focusIdx]?.id
+    setResults(next)
+    if (focusId && focusId !== t.id) {
+      const fi = next.findIndex((r) => r.id === focusId)
+      if (fi >= 0) setFocusIdx(fi)
+    } else {
+      setFocusIdx(Math.max(0, Math.min(idx, next.length - 1)))
+    }
+    showToast(`Removed "${t.title}" from the queue`)
+  }
+
+  // ── Row options menu (rendered at stage root so the tilted sidebar never clips it) ──
+  function openRowMenuAt(x: number, y: number, track: Track, source: RowMenuSource, playlistId?: string) {
+    const xPos = Math.max(8, Math.min(x, window.innerWidth - 244))
+    const yPos = Math.max(8, Math.min(y, window.innerHeight - 336))
+    setRowMenu({ x: xPos, y: yPos, track, source, playlistId })
+    setRowSubOpen(false)
+  }
+  function openRowMenu(e: React.MouseEvent, track: Track, source: RowMenuSource, playlistId?: string) {
+    e.preventDefault()
+    e.stopPropagation()
+    openRowMenuAt(e.clientX, e.clientY, track, source, playlistId)
+  }
+  function closeRowMenu() {
+    setRowMenu(null)
+    setRowSubOpen(false)
+  }
+  const libMenuRef = useRef<(e: React.MouseEvent, l: LibTrack) => void>(() => {})
+  libMenuRef.current = (e, l) => {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
+    openRowMenuAt(Math.min(r.left, window.innerWidth - 250), r.bottom + 4, libToTrack(l), 'library')
+  }
+  const onLibMenu = useCallback((e: React.MouseEvent, l: LibTrack) => libMenuRef.current(e, l), [])
+
+  // ── Custom .lrc lyrics (stored per song in ibaila-custom-lrc) ──
+  function saveCustomLrc(track: Track, text: string) {
+    const parsed = parseLrc(text)
+    if (!parsed.length) {
+      showToast('That .lrc file has no timed lyric lines like [00:12.34]')
+      return
+    }
+    const map = loadCustomLrc()
+    map[track.id] = text
+    const keys = Object.keys(map)
+    if (keys.length > 300) for (const k of keys.slice(0, keys.length - 300)) delete map[k]
+    try {
+      localStorage.setItem(LS_CUSTOM_LRC, JSON.stringify(map))
+    } catch {}
+    const sig = parsed.map((l) => l.text).join('|')
+    setLyricVersions((prev) => {
+      const rest = prev.filter((v) => v.map((l) => l.text).join('|') !== sig)
+      return [parsed, ...rest]
+    })
+    setLyricVerIdx(0)
+    setLoadingLyrics(false)
+    showToast(`Custom lyrics loaded for "${track.title}"`)
+  }
+  async function handleLrcFile(file: File) {
+    const target = playingTrack ?? displayTrack
+    if (!target) {
+      showToast('Play or select a song first, then drop its .lrc file')
+      return
+    }
+    try {
+      const text = await file.text()
+      saveCustomLrc(target, text)
+    } catch {
+      showToast('Could not read that .lrc file')
+    }
   }
 
   function cycleOtherLyrics() {
@@ -2155,7 +3074,7 @@ export default function App() {
       setLibRoots(l.roots)
       setLibTracks(l.tracks)
     } catch {
-      showToast('⚠️ Library action failed')
+      showToast('Library action failed')
     } finally {
       setLibScan(null)
     }
@@ -2232,17 +3151,19 @@ export default function App() {
         copied = true
       } catch {}
       showToast(
-        `🖼️ Lyric card ${saved ? 'saved to Pictures\\SoniX Lyric Cards' : 'downloaded'}${copied ? ' and copied' : ''}`
+        `Lyric card ${saved ? 'saved to Pictures\\SoniX Lyric Cards' : 'downloaded'}${copied ? ' and copied' : ''}`
       )
     } catch {
-      showToast('⚠️ Could not create the lyric card')
+      showToast('Could not create the lyric card')
     }
   }
   exportCardRef.current = exportLyricCard
   mediaCmdRef.current = (c) => {
     if (c === 'toggle') togglePlay()
     else if (c === 'next') playNext()
-    else playPrev()
+    else if (c === 'prev') playPrev()
+    else if (c === 'volup') changeVolume(volume + 0.05)
+    else if (c === 'voldown') changeVolume(volume - 0.05)
   }
 
   const lt = time + offset
@@ -2274,7 +3195,267 @@ export default function App() {
     '--text': activeText,
     '--accent-fg': activeFg,
     '--beat': beatReactiveGlow ? bassPulse.toFixed(3) : '0',
+    '--beat-bg': beatBg ? bassPulse.toFixed(3) : '0',
+    '--glow-k': glowK.toFixed(2),
+    ...(clockFont ? { '--clock-font': clockFont } : {}),
   } as React.CSSProperties
+
+  xfadeRef.current = { sec: crossfade, start: startCrossfade }
+
+  // ── OBS overlay: start/stop the local server and push the now-playing state ──
+  const overlayUrl = overlayStatus?.url || 'http://127.0.0.1:45679/overlay'
+  const buildOverlaySnapshot = (): OverlayState => {
+    const t = playingTrack
+    const a = audioRef.current
+    return {
+      title: t?.title || '',
+      artist: t?.artist || '',
+      album: t?.album || '',
+      art: overlayArtUrl(t?.art || ''),
+      lyric: activeLine >= 0 && lines[activeLine] ? lines[activeLine].text : '',
+      playing,
+      position: a ? a.currentTime : 0,
+      duration: a && Number.isFinite(a.duration) && a.duration > 0 ? a.duration : totalDur,
+      accent: activeAccent,
+    }
+  }
+
+  useEffect(() => {
+    const api = window.sonix
+    if (!api?.configureOverlay) return
+    let cancelled = false
+    api
+      .configureOverlay(overlayOn, buildOverlaySnapshot())
+      .then((r) => {
+        if (!cancelled) setOverlayStatus(r)
+      })
+      .catch((e) => {
+        if (!cancelled) {
+          setOverlayStatus({
+            running: false,
+            url: 'http://127.0.0.1:45679/overlay',
+            error: (e && e.message) || 'Could not start the overlay server',
+          })
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [overlayOn])
+
+  useEffect(() => {
+    const api = window.sonix
+    if (!api || !overlayOn || !overlayStatus?.running) return
+    const push = () => api.updateOverlay(buildOverlaySnapshot())
+    push()
+    const id = window.setInterval(push, 450)
+    return () => window.clearInterval(id)
+  }, [overlayOn, overlayStatus?.running, playingTrack?.id, playing, activeLine, activeAccent, totalDur, lines])
+
+  // ── Style editor actions ──
+  function saveStylePreset() {
+    const name = presetName.trim() || `Style ${stylePresets.length + 1}`
+    const existing = stylePresets.find((p) => p.name.trim().toLowerCase() === name.toLowerCase())
+    if (existing) {
+      setStylePresets((prev) =>
+        prev.map((p) =>
+          p.id === existing.id ? { ...p, name, accent: styleAccent, glowK, clockFont } : p
+        )
+      )
+      showToast(`Updated saved style "${name}"`)
+    } else {
+      const preset: StylePreset = {
+        id: `st-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        name,
+        accent: styleAccent,
+        glowK,
+        clockFont,
+      }
+      setStylePresets((prev) => [...prev, preset])
+      showToast(`Saved style "${name}"`)
+    }
+    setPresetName('')
+  }
+  function applyStylePreset(p: StylePreset) {
+    setStyleAccent(p.accent || '')
+    setGlowK(Math.max(0, Math.min(2, p.glowK)))
+    setClockFont(p.clockFont || '')
+    showToast(`Applied style "${p.name}"`)
+  }
+  function deleteStylePreset(id: string) {
+    const hit = stylePresets.find((p) => p.id === id)
+    setStylePresets((prev) => prev.filter((p) => p.id !== id))
+    if (hit) showToast(`Deleted saved style "${hit.name}"`)
+  }
+  function resetStyleEditor() {
+    setStyleAccent('')
+    setGlowK(1)
+    setClockFont('')
+    showToast('Style reset to theme defaults')
+  }
+
+  // ── System actions (startup, backup/restore, overlay) ──
+  async function toggleLoginItem(next: boolean) {
+    const api = window.sonix
+    if (!api?.setLoginItem) return
+    try {
+      const r = await api.setLoginItem(next)
+      setLoginSupported(!!r.supported)
+      setLoginEnabled(!!r.enabled)
+      if (r.ok) {
+        showToast(
+          r.enabled
+            ? 'SoniX will now start with Windows, minimized to the tray'
+            : 'SoniX will no longer start with Windows'
+        )
+      } else {
+        showToast(r.error || 'Could not change the Windows startup setting')
+      }
+    } catch {
+      showToast('Could not change the Windows startup setting')
+    }
+  }
+
+  function collectBackupKeys(): Record<string, string> {
+    const keys: Record<string, string> = {}
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i)
+      if (k && k.startsWith('ibaila-')) keys[k] = localStorage.getItem(k) ?? ''
+    }
+    return keys
+  }
+
+  function validateBackup(text: string): Record<string, string> | null {
+    let obj: any
+    try {
+      obj = JSON.parse(text)
+    } catch {
+      return null
+    }
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null
+    const raw = obj.keys
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+    const jsonKeys = new Set([
+      LS_PREFS,
+      LS_LIKES,
+      LS_LIKED_TRACKS,
+      LS_RECENTS,
+      LS_RESUME,
+      LS_SYNC,
+      LS_PLAYLISTS,
+      LS_STYLE,
+      LS_CUSTOM_LRC,
+    ])
+    const out: Record<string, string> = {}
+    for (const [k, v] of Object.entries(raw)) {
+      if (!k.startsWith('ibaila-') || typeof v !== 'string') continue
+      if (jsonKeys.has(k)) {
+        try {
+          JSON.parse(v)
+        } catch {
+          return null
+        }
+      }
+      out[k] = v
+    }
+    return Object.keys(out).length ? out : null
+  }
+
+  function applyImportedBackup(text: string) {
+    const keys = validateBackup(text)
+    if (!keys) {
+      showToast('That file is not a valid SoniX backup — nothing was changed')
+      return
+    }
+    const existing: string[] = []
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i)
+      if (k && k.startsWith('ibaila-')) existing.push(k)
+    }
+    existing.forEach((k) => localStorage.removeItem(k))
+    Object.entries(keys).forEach(([k, v]) => localStorage.setItem(k, v))
+    showToast(`Backup restored (${Object.keys(keys).length} saved sections) — reloading…`)
+    window.setTimeout(() => window.location.reload(), 700)
+  }
+
+  async function exportBackup() {
+    const payload = JSON.stringify(
+      {
+        app: 'SoniX',
+        version: APP_VERSION,
+        exportedAt: new Date().toISOString(),
+        keys: collectBackupKeys(),
+      },
+      null,
+      2
+    )
+    const stamp = new Date().toISOString().slice(0, 10)
+    const name = `SoniX-backup-${stamp}.json`
+    const api = window.sonix
+    if (api?.exportBackup) {
+      try {
+        const r = await api.exportBackup(payload, name)
+        if (r.canceled) return
+        if (r.ok) showToast(`Backup saved: ${r.filePath || name}`)
+        else showToast(`Backup failed: ${r.error || 'unknown error'}`)
+      } catch {
+        showToast('Backup failed')
+      }
+      return
+    }
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(new Blob([payload], { type: 'application/json' }))
+    a.download = name
+    a.click()
+    window.setTimeout(() => URL.revokeObjectURL(a.href), 2000)
+    showToast(`Backup downloaded: ${name}`)
+  }
+
+  async function importBackup() {
+    const api = window.sonix
+    if (api?.importBackup) {
+      try {
+        const r = await api.importBackup()
+        if (r.canceled) return
+        if (!r.ok || typeof r.content !== 'string') {
+          showToast(`Import failed: ${r.error || 'could not read that file'}`)
+          return
+        }
+        applyImportedBackup(r.content)
+      } catch {
+        showToast('Import failed')
+      }
+      return
+    }
+    const input = document.createElement('input')
+    input.type = 'file'
+    input.accept = '.json,application/json'
+    input.onchange = () => {
+      const f = input.files?.[0]
+      if (f) f.text().then((t) => applyImportedBackup(t))
+    }
+    input.click()
+  }
+
+  function wipeAllData() {
+    const keys: string[] = []
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i)
+      if (k && k.startsWith('ibaila-')) keys.push(k)
+    }
+    keys.forEach((k) => localStorage.removeItem(k))
+    showToast('All SoniX data erased — reloading…')
+    window.setTimeout(() => window.location.reload(), 700)
+  }
+
+  async function copyOverlayUrl() {
+    try {
+      await navigator.clipboard.writeText(overlayUrl)
+      showToast('Overlay URL copied to clipboard')
+    } catch {
+      showToast('Could not copy — select the URL and copy it manually')
+    }
+  }
 
   const renderSharedLyricsStage = () => (
     <div className={'lyrics-stage' + sbClass}>
@@ -2299,9 +3480,23 @@ export default function App() {
                 <div className="co-artist">{displayTrack?.artist}</div>
               </div>
             </div>
-            <button className="other-lyrics-btn" onClick={cycleOtherLyrics}>
-              🔍 Other lyrics {lyricVersions.length > 1 ? `(${lyricVerIdx + 1}/${lyricVersions.length})` : ''}
-            </button>
+            <div className="lyric-card-btns">
+              <button className="other-lyrics-btn" onClick={cycleOtherLyrics}>
+                <Icon name="search" size={12} /> Other lyrics{' '}
+                {lyricVersions.length > 1 ? `(${lyricVerIdx + 1}/${lyricVersions.length})` : ''}
+              </button>
+              <button
+                className="other-lyrics-btn"
+                onClick={() => lrcInputRef.current?.click()}
+                title={
+                  playingTrack
+                    ? `Load a custom .lrc lyric file for "${playingTrack.title}"`
+                    : 'Play or select a song first, then load its .lrc file'
+                }
+              >
+                <Icon name="note" size={12} /> Custom .lrc
+              </button>
+            </div>
           </motion.div>
         )}
       </AnimatePresence>
@@ -2381,29 +3576,56 @@ export default function App() {
         `stage theme-${themeId}` +
         (isDraggingOver ? ' drag-over' : '') +
         (themeFx > 0 ? (themeFx % 2 ? ' tsw-a' : ' tsw-b') : '') +
+        (clockFont ? ' clock-font-override' : '') +
         (idle ? ' idle' : '')
       }
       style={style}
       onWheel={handleStageWheel}
       onDragOver={(e) => {
+        if (rowDragRef.current || isInternalRowDrag(e)) return
+        if (!hasDraggedFiles(e)) return
         e.preventDefault()
-        setIsDraggingOver(true)
+        if (!isDraggingOver) setIsDraggingOver(true)
       }}
-      onDragLeave={() => setIsDraggingOver(false)}
+      onDragLeave={(e) => {
+        if (rowDragRef.current) return
+        const next = e.relatedTarget as Node | null
+        if (!next || !(e.currentTarget as HTMLElement).contains(next)) setIsDraggingOver(false)
+      }}
       onDrop={(e) => {
+        if (rowDragRef.current || isInternalRowDrag(e)) {
+          e.preventDefault()
+          setIsDraggingOver(false)
+          endRowDrag()
+          return
+        }
         e.preventDefault()
         setIsDraggingOver(false)
-        handleLocalFiles(e.dataTransfer.files)
+        if (e.dataTransfer.files && e.dataTransfer.files.length) handleLocalFiles(e.dataTransfer.files)
       }}
     >
-      {/* Hidden File Input for Local MP3 / Cover Art / Video Loop Selection */}
+      {/* Hidden File Inputs: local MP3 / Cover Art / Video Loop, and custom .lrc lyrics */}
       <input
         ref={fileInputRef}
         type="file"
         multiple
-        accept="audio/*,video/*,image/*"
+        accept="audio/*,video/*,image/*,.lrc"
         style={{ display: 'none' }}
-        onChange={(e) => handleLocalFiles(e.target.files)}
+        onChange={(e) => {
+          handleLocalFiles(e.target.files)
+          e.target.value = ''
+        }}
+      />
+      <input
+        ref={lrcInputRef}
+        type="file"
+        accept=".lrc,text/plain"
+        style={{ display: 'none' }}
+        onChange={(e) => {
+          const f = e.target.files?.[0]
+          if (f) handleLrcFile(f)
+          e.target.value = ''
+        }}
       />
 
       {veilOn && <div key={themeFx} className="theme-veil" />}
@@ -2413,19 +3635,19 @@ export default function App() {
         <div className="fd-brand">SoniX · v{APP_VERSION}</div>
         <div className="fd-win-btns">
           <button onClick={() => sendWindowCmd('mini')} title="Toggle Mini Always-on-Top PiP Mode">
-            📌
+            <Icon name="pin" size={13} />
           </button>
           <button onClick={() => setSettingsOpen(true)} title="Settings & Updates">
-            ⚙️
+            <Icon name="gear" size={13} />
           </button>
           <button onClick={() => sendWindowCmd('min')} title="Minimize">
-            —
+            <Icon name="min" size={13} />
           </button>
           <button onClick={() => sendWindowCmd('max')} title="Maximize / Restore">
-            □
+            <Icon name="max" size={12} />
           </button>
           <button className="close" onClick={() => sendWindowCmd('close')} title="Close">
-            ✕
+            <Icon name="x" size={14} />
           </button>
         </div>
       </div>
@@ -2463,6 +3685,7 @@ export default function App() {
       <div className="shade" />
       <div className="vignette" />
       <div className="glow" />
+      <div className="beat-flash" />
 
       {embersEnabled && (
         <div className="embers-layer">
@@ -2533,13 +3756,13 @@ export default function App() {
                       <div className="sug-t">{s.title}</div>
                       <div className="sug-a">{s.artist}</div>
                     </div>
-                    <span className="sug-play">▶ Play</span>
+                    <span className="sug-play"><Icon name="play" size={11} /> Play</span>
                   </div>
                 ))
               ) : recentSearches.length > 0 ? (
                 <div className="recent-searches-box">
                   <div className="recent-head">
-                    <span>🕒 RECENT SEARCHES</span>
+                    <span><Icon name="clock" size={12} /> RECENT SEARCHES</span>
                     <button
                       className="recent-clear-btn"
                       onMouseDown={(e) => e.preventDefault()}
@@ -2561,7 +3784,7 @@ export default function App() {
                         runSearch(term)
                       }}
                     >
-                      <span>🔍 {term}</span>
+                      <span><Icon name="search" size={12} /> {term}</span>
                     </div>
                   ))}
                 </div>
@@ -2617,28 +3840,28 @@ export default function App() {
             >
               <div className="sm-header">
                 <div>
-                  <div className="sm-title">🎛️ Real-Time Audio DSP Studio</div>
+                  <div className="sm-title title-with-icon"><Icon name="sliders" size={17} /> Real-Time Audio DSP Studio</div>
                   <div className="sm-sub">Live Web Audio 808 Sub-Bass, Slowed + Reverb & Speed Pitching</div>
                 </div>
-                <button className="top-pill" onClick={() => setFxOpen(false)}>✕</button>
+                <button className="top-pill icon-pill" onClick={() => setFxOpen(false)} title="Close"><Icon name="x" size={14} /></button>
               </div>
 
               <div className="dsp-presets-grid">
                 {(
                   [
-                    { id: 'normal', label: '🎵 Normal Studio' },
-                    { id: 'phonk', label: '🔥 Phonk 808 (+11dB)' },
-                    { id: 'slowed', label: '🌊 Slowed + Reverb (0.86x)' },
-                    { id: 'nightcore', label: '⚡ Nightcore (1.18x)' },
-                    { id: 'vocal', label: '🎤 Crisp Vocal Boost' },
-                  ] as { id: DspPreset; label: string }[]
+                    { id: 'normal', label: 'Normal Studio', icon: 'note' },
+                    { id: 'phonk', label: 'Phonk 808 (+11dB)', icon: 'disc' },
+                    { id: 'slowed', label: 'Slowed + Reverb (0.86x)', icon: 'wave' },
+                    { id: 'nightcore', label: 'Nightcore (1.18x)', icon: 'zap' },
+                    { id: 'vocal', label: 'Crisp Vocal Boost', icon: 'mic' },
+                  ] as { id: DspPreset; label: string; icon: IconName }[]
                 ).map((p) => (
                   <button
                     key={p.id}
-                    className={'top-pill' + (dspPreset === p.id ? ' active' : '')}
+                    className={'top-pill icon-pill' + (dspPreset === p.id ? ' active' : '')}
                     onClick={() => applyDspPreset(p.id)}
                   >
-                    {p.label}
+                    <Icon name={p.icon} size={13} /> {p.label}
                   </button>
                 ))}
               </div>
@@ -2713,10 +3936,12 @@ export default function App() {
             >
               <div className="sm-header">
                 <div>
-                  <div className="sm-title">⚙️ SoniX Settings & Updater</div>
-                  <div className="sm-sub">Audio Engine, Offline Library & Software Updates</div>
+                  <div className="sm-title title-with-icon"><Icon name="gear" size={17} /> SoniX Settings & Updater</div>
+                  <div className="sm-sub">Style, Audio Engine, Offline Library & Software Updates</div>
                 </div>
-                <button className="top-pill" onClick={() => setSettingsOpen(false)}>✕</button>
+                <button className="top-pill icon-pill" onClick={() => setSettingsOpen(false)} title="Close (Esc)">
+                  <Icon name="x" size={14} />
+                </button>
               </div>
 
               <div className="settings-tabs">
@@ -2724,13 +3949,25 @@ export default function App() {
                   className={'top-pill' + (settingsTab === 'general' ? ' active' : '')}
                   onClick={() => setSettingsTab('general')}
                 >
-                  ✨ General & Visuals
+                  <Icon name="sparkles" size={13} /> General
+                </button>
+                <button
+                  className={'top-pill' + (settingsTab === 'style' ? ' active' : '')}
+                  onClick={() => setSettingsTab('style')}
+                >
+                  <Icon name="palette" size={13} /> Style
+                </button>
+                <button
+                  className={'top-pill' + (settingsTab === 'system' ? ' active' : '')}
+                  onClick={() => setSettingsTab('system')}
+                >
+                  <Icon name="sliders" size={13} /> System
                 </button>
                 <button
                   className={'top-pill' + (settingsTab === 'storage' ? ' active' : '')}
                   onClick={() => setSettingsTab('storage')}
                 >
-                  Storage & Offline
+                  <Icon name="folder" size={13} /> Storage
                 </button>
                 <button
                   className={'top-pill' + (settingsTab === 'updates' ? ' active' : '')}
@@ -2739,7 +3976,7 @@ export default function App() {
                     if (updateStatus === 'idle') checkForGitHubUpdates()
                   }}
                 >
-                  🚀 GitHub Updates
+                  <Icon name="refresh" size={13} /> Updates
                 </button>
               </div>
 
@@ -2747,7 +3984,7 @@ export default function App() {
                 <div className="settings-body">
                   <label className="set-toggle-row">
                     <div>
-                      <div className="st-name">📻 Endless YouTube Music Auto-Radio</div>
+                      <div className="st-name title-with-icon"><Icon name="radio" size={14} /> Endless YouTube Music Auto-Radio</div>
                       <div className="st-desc">Automatically queue matching songs when your current queue finishes</div>
                     </div>
                     <input type="checkbox" checked={autoRadio} onChange={(e) => setAutoRadio(e.target.checked)} />
@@ -2755,7 +3992,15 @@ export default function App() {
 
                   <label className="set-toggle-row">
                     <div>
-                      <div className="st-name">💓 Beat-Reactive Outer Border Glow</div>
+                      <div className="st-name title-with-icon"><Icon name="wave" size={14} /> Beat-Reactive Background</div>
+                      <div className="st-desc">Gently pulse the background lights and cover glow to the kick drum and bass</div>
+                    </div>
+                    <input type="checkbox" checked={beatBg} onChange={(e) => setBeatBg(e.target.checked)} />
+                  </label>
+
+                  <label className="set-toggle-row">
+                    <div>
+                      <div className="st-name title-with-icon"><Icon name="heart" size={14} /> Beat-Reactive Outer Border Glow</div>
                       <div className="st-desc">Pulse the glowing screen border to the kick drum and bass</div>
                     </div>
                     <input
@@ -2767,7 +4012,7 @@ export default function App() {
 
                   <label className="set-toggle-row">
                     <div>
-                      <div className="st-name">💥 Album Art Beat Bounce</div>
+                      <div className="st-name title-with-icon"><Icon name="disc" size={14} /> Album Art Beat Bounce</div>
                       <div className="st-desc">Tactile kick-drum scale bounce on cover art (100% beat-synced)</div>
                     </div>
                     <input
@@ -2779,7 +4024,7 @@ export default function App() {
 
                   <label className="set-toggle-row">
                     <div>
-                      <div className="st-name">🎨 Dynamic Cover Art Colors</div>
+                      <div className="st-name title-with-icon"><Icon name="palette" size={14} /> Dynamic Cover Art Colors</div>
                       <div className="st-desc">Extract dominant color palette from the active song's cover</div>
                     </div>
                     <input type="checkbox" checked={autoColor} onChange={(e) => setAutoColor(e.target.checked)} />
@@ -2787,7 +4032,7 @@ export default function App() {
 
                   <label className="set-toggle-row">
                     <div>
-                      <div className="st-name">✨ Floating Border Ember Particles</div>
+                      <div className="st-name title-with-icon"><Icon name="sparkles" size={14} /> Floating Border Ember Particles</div>
                       <div className="st-desc">Show twinkling firefly embers along the screen edges</div>
                     </div>
                     <input
@@ -2799,7 +4044,7 @@ export default function App() {
 
                   <label className="set-toggle-row">
                     <div>
-                      <div className="st-name">🎤 Scrolling Focus Lyrics</div>
+                      <div className="st-name title-with-icon"><Icon name="mic" size={14} /> Scrolling Focus Lyrics</div>
                       <div className="st-desc">Show the whole song with the current line big and the rest faded (turn off for one phrase at a time)</div>
                     </div>
                     <input
@@ -2811,7 +4056,7 @@ export default function App() {
 
                   <label className="set-toggle-row">
                     <div>
-                      <div className="st-name">🎬 Auto-Hide Controls When Idle</div>
+                      <div className="st-name title-with-icon"><Icon name="eye" size={14} /> Auto-Hide Controls When Idle</div>
                       <div className="st-desc">After 15 seconds without moving the mouse, fade out the buttons and lists so only the art, clock and lyrics remain</div>
                     </div>
                     <input
@@ -2825,7 +4070,7 @@ export default function App() {
                     <>
                       <label className="set-toggle-row">
                         <div>
-                          <div className="st-name">🔔 Song-Change Notifications</div>
+                          <div className="st-name title-with-icon"><Icon name="bell" size={14} /> Song-Change Notifications</div>
                           <div className="st-desc">Show a small pop-up with the new song when SoniX is minimized or in the tray</div>
                         </div>
                         <input type="checkbox" checked={notifyOn} onChange={(e) => setNotifyOn(e.target.checked)} />
@@ -2833,7 +4078,7 @@ export default function App() {
 
                       <label className="set-toggle-row">
                         <div>
-                          <div className="st-name">🗂️ Close Button Hides To Tray</div>
+                          <div className="st-name title-with-icon"><Icon name="tray" size={14} /> Close Button Hides To Tray</div>
                           <div className="st-desc">Music keeps playing from the tray icon (installed app only; quit from the tray menu)</div>
                         </div>
                         <input type="checkbox" checked={closeToTray} onChange={(e) => setCloseToTray(e.target.checked)} />
@@ -2841,7 +4086,7 @@ export default function App() {
 
                       <label className="set-toggle-row">
                         <div>
-                          <div className="st-name">🎮 Discord “Listening To” Status</div>
+                          <div className="st-name title-with-icon"><Icon name="gamepad" size={14} /> Discord “Listening To” Status</div>
                           <div className="st-desc">Show the current song on your Discord profile (the Discord desktop app must be open)</div>
                         </div>
                         <input type="checkbox" checked={discordOn} onChange={(e) => setDiscordOn(e.target.checked)} />
@@ -2879,6 +4124,311 @@ export default function App() {
                         Reset Custom Video Loop
                       </button>
                     )}
+                    <button className="top-pill" onClick={() => setHelpOpen(true)}>
+                      <Icon name="help" size={13} /> Keyboard Shortcuts
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {settingsTab === 'style' && (
+                <div className="settings-body">
+                  <div className="storage-box">
+                    <div className="sec-head">
+                      <div>
+                        <div className="st-name">Accent Color &amp; Moods</div>
+                        <div className="st-desc">
+                          Pick your own accent, let the time of day set the mood, or use each theme's own colors.
+                        </div>
+                      </div>
+                      <span className="mood-chip" title="Current time-of-day mood">
+                        <i style={{ background: currentMood.accent }} /> {currentMood.name}
+                      </span>
+                    </div>
+
+                    <label className="set-toggle-row">
+                      <div>
+                        <div className="st-name">Time-of-Day Mood Colors</div>
+                        <div className="st-desc">
+                          Sky Blue in the morning, Mint at midday, Amber in the evening, Rose at night and Violet after
+                          midnight. A manual accent below overrides this.
+                        </div>
+                      </div>
+                      <input type="checkbox" checked={moodOn} onChange={(e) => setMoodOn(e.target.checked)} />
+                    </label>
+
+                    <div className="set-color-row">
+                      <span className="set-label">Manual accent color</span>
+                      <input
+                        type="color"
+                        className="set-color"
+                        aria-label="Manual accent color"
+                        value={normalizeHex(styleAccent || activeAccent, '#ff7b24')}
+                        onChange={(e) => setStyleAccent(e.target.value)}
+                      />
+                      <input
+                        className="set-input set-hex"
+                        placeholder="Theme default"
+                        value={styleAccent}
+                        maxLength={7}
+                        onChange={(e) => setStyleAccent(e.target.value.trim())}
+                      />
+                      {styleAccent && (
+                        <button className="top-pill" onClick={() => setStyleAccent('')}>
+                          Use theme default
+                        </button>
+                      )}
+                    </div>
+                    <div className="set-swatches">
+                      {DEFAULT_ACCENT_SWATCHES.map((c) => (
+                        <button
+                          key={c}
+                          className={'set-swatch' + (manualAccent === c ? ' active' : '')}
+                          style={{ background: c }}
+                          title={`Use ${c}`}
+                          onClick={() => setStyleAccent(c)}
+                        />
+                      ))}
+                    </div>
+                    <div className="set-note">
+                      {manualAccent
+                        ? 'Manual accent is active. It overrides mood colors and cover-art colors.'
+                        : moodOn
+                        ? `Mood colors are active (${currentMood.name}). Cover-art colors are paused while moods are on.`
+                        : autoColor
+                        ? 'Cover-art colors are active. Turn on Time-of-Day Moods or pick a manual accent to override them.'
+                        : 'Using your theme’s own colors.'}
+                    </div>
+                  </div>
+
+                  <div className="storage-box">
+                    <div className="st-name">Glow &amp; Clock</div>
+                    <div className="set-slider-row">
+                      <span className="set-label">Glow strength</span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={2}
+                        step={0.05}
+                        value={glowK}
+                        onChange={(e) => setGlowK(Number(e.target.value))}
+                      />
+                      <span className="set-value">{Math.round(glowK * 100)}%</span>
+                    </div>
+                    <div className="set-slider-row">
+                      <span className="set-label">Clock font</span>
+                      <select
+                        className="set-select"
+                        value={clockFont}
+                        onChange={(e) => setClockFont(e.target.value)}
+                      >
+                        {CLOCK_FONTS.map((f) => (
+                          <option key={f.value} value={f.value}>
+                            {f.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="set-note">Glow 100% is the original look. 0% turns the halo off; 200% makes it dramatic.</div>
+                  </div>
+
+                  <div className="storage-box">
+                    <div className="st-name">Saved Style Presets</div>
+                    <div className="st-desc">
+                      Save the accent, glow and clock font above as a named preset you can switch back to any time.
+                    </div>
+                    <div className="fsm-row" style={{ marginTop: 8 }}>
+                      <input
+                        className="search-input"
+                        placeholder="Preset name (e.g. Warm Night)"
+                        value={presetName}
+                        maxLength={40}
+                        onChange={(e) => setPresetName(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') saveStylePreset()
+                        }}
+                      />
+                      <button className="top-pill active" onClick={saveStylePreset}>
+                        <Icon name="save" size={13} /> Save Preset
+                      </button>
+                      <button className="top-pill" onClick={resetStyleEditor}>
+                        Reset
+                      </button>
+                    </div>
+                    {stylePresets.length === 0 ? (
+                      <div className="set-note">No saved presets yet.</div>
+                    ) : (
+                      <div className="preset-list">
+                        {stylePresets.map((p) => (
+                          <div className="preset-row" key={p.id}>
+                            <span
+                              className="preset-dot"
+                              style={{ background: p.accent || 'linear-gradient(135deg, #888, #444)' }}
+                            />
+                            <div className="preset-meta">
+                              <div className="preset-name">{p.name}</div>
+                              <div className="preset-sub">
+                                {p.accent ? p.accent : 'Theme accent'} · Glow {Math.round(p.glowK * 100)}% ·{' '}
+                                {p.clockFont
+                                  ? CLOCK_FONTS.find((f) => f.value === p.clockFont)?.label || 'Custom font'
+                                  : 'Theme clock font'}
+                              </div>
+                            </div>
+                            <button className="top-pill active" onClick={() => applyStylePreset(p)}>
+                              Apply
+                            </button>
+                            <button
+                              className="top-pill danger"
+                              title={`Delete preset "${p.name}"`}
+                              onClick={() => deleteStylePreset(p.id)}
+                            >
+                              <Icon name="trash" size={13} />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {settingsTab === 'system' && (
+                <div className="settings-body">
+                  <label className="set-toggle-row">
+                    <div>
+                      <div className="st-name title-with-icon"><Icon name="monitor" size={14} /> Start with Windows</div>
+                      <div className="st-desc">
+                        {loginSupported
+                          ? 'Launch SoniX quietly in the system tray when you sign in to Windows.'
+                          : 'Start with Windows is available in the installed app only (not in the development preview).'}
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={loginEnabled}
+                      disabled={!loginSupported}
+                      onChange={(e) => toggleLoginItem(e.target.checked)}
+                    />
+                  </label>
+
+                  <label className="set-toggle-row">
+                    <div>
+                      <div className="st-name title-with-icon"><Icon name="zap" size={14} /> Global Media Hotkeys</div>
+                      <div className="st-desc">
+                        Work anywhere in Windows, even when SoniX is in the background: Ctrl+Alt+Space (play/pause),
+                        Ctrl+Alt+Right (next), Ctrl+Alt+Left (previous), Ctrl+Alt+Up / Down (volume).
+                      </div>
+                      {hotkeysOn && hotkeyReport && hotkeyReport.failed.length > 0 && (
+                        <div className="set-warn">
+                          Already used by another app: {hotkeyReport.failed.join(', ')}
+                        </div>
+                      )}
+                    </div>
+                    <input type="checkbox" checked={hotkeysOn} onChange={(e) => setHotkeysOn(e.target.checked)} />
+                  </label>
+
+                  <div className="storage-box">
+                    <div className="sec-head">
+                      <div>
+                        <div className="st-name title-with-icon"><Icon name="layers" size={14} /> OBS Overlay (Now Playing)</div>
+                        <div className="st-desc">
+                          Show the current cover, title, artist, lyric line and progress bar as a transparent browser
+                          source in OBS, Streamlabs or XSplit.
+                        </div>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={overlayOn}
+                        onChange={(e) => setOverlayOn(e.target.checked)}
+                      />
+                    </div>
+                    {overlayOn && (
+                      <>
+                        {overlayStatus?.running ? (
+                          <>
+                            <div className="set-url-row">
+                              <code className="set-url">{overlayUrl}</code>
+                              <button className="top-pill active" onClick={copyOverlayUrl}>
+                                <Icon name="copy" size={13} /> Copy URL
+                              </button>
+                            </div>
+                            <div className="set-note">
+                              In OBS: Sources → + → Browser → paste the URL → width 1920, height 1080. The page
+                              background is transparent, so it sits cleanly over your camera or gameplay. Local only:
+                              it listens on 127.0.0.1 and never leaves your PC.
+                            </div>
+                          </>
+                        ) : overlayStatus?.error ? (
+                          <div className="set-warn">
+                            {overlayStatus.error} Close the app using port 45679 and toggle this off and on again.
+                          </div>
+                        ) : (
+                          <div className="set-note">Starting the local overlay server…</div>
+                        )}
+                      </>
+                    )}
+                  </div>
+
+                  <div className="storage-box">
+                    <div className="st-name title-with-icon"><Icon name="layers" size={14} /> Crossfade</div>
+                    <div className="st-desc">
+                      Blend the last seconds of a local-library song, preview or dropped file into the next song.
+                      Streaming songs from YouTube cannot be crossfaded because only one stream is available at a time.
+                    </div>
+                    <div className="set-slider-row">
+                      <span className="set-label">Crossfade length</span>
+                      <select
+                        className="set-select"
+                        value={crossfade}
+                        onChange={(e) => setCrossfade(Number(e.target.value))}
+                      >
+                        <option value={0}>Off</option>
+                        <option value={3}>3 seconds</option>
+                        <option value={5}>5 seconds</option>
+                        <option value={8}>8 seconds</option>
+                        <option value={12}>12 seconds</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="storage-box">
+                    <div className="st-name title-with-icon"><Icon name="save" size={14} /> Backup &amp; Restore</div>
+                    <div className="st-desc">
+                      Export your playlists, likes, settings, saved styles and custom lyrics into one small JSON file.
+                      Restore it later or move it to another PC. Nothing is uploaded anywhere.
+                    </div>
+                    <div className="set-actions-row" style={{ marginTop: 8 }}>
+                      <button className="top-pill active" onClick={exportBackup}>
+                        <Icon name="upload" size={13} /> Export Backup
+                      </button>
+                      <button className="top-pill" onClick={importBackup}>
+                        <Icon name="download" size={13} /> Restore from Backup
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="storage-box set-danger-box">
+                    <div className="st-name">Reset Everything</div>
+                    <div className="st-desc">
+                      Erase all SoniX data saved in this app (likes, playlists, settings, styles, custom lyrics and
+                      library folders). Your music files on disk are never touched.
+                    </div>
+                    <div className="set-actions-row" style={{ marginTop: 8 }}>
+                      {pendingWipe ? (
+                        <>
+                          <button className="top-pill danger-solid" onClick={wipeAllData}>
+                            Yes, erase all SoniX data
+                          </button>
+                          <button className="top-pill" onClick={() => setPendingWipe(false)}>
+                            Cancel
+                          </button>
+                        </>
+                      ) : (
+                        <button className="top-pill danger" onClick={() => setPendingWipe(true)}>
+                          <Icon name="trash" size={13} /> Erase All Data…
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               )}
@@ -2890,16 +4440,16 @@ export default function App() {
                     <code className="storage-path">{downloadsFolder}</code>
                     <div className="set-actions-row" style={{ marginTop: 10 }}>
                       <button className="top-pill active" onClick={() => sendWindowCmd('open-downloads')}>
-                        📂 Open Downloads Folder in Explorer
+                        <Icon name="folder" size={13} /> Open Downloads Folder in Explorer
                       </button>
                       <button className="top-pill" onClick={downloadCurrentTrack}>
-                        ⬇ Download Current Song (.m4a)
+                        <Icon name="download" size={13} /> Download Current Song (.m4a)
                       </button>
                     </div>
                   </div>
 
                   <div className="storage-box">
-                    <div className="st-name">⚡ Stream & Search Cache</div>
+                    <div className="st-name title-with-icon"><Icon name="zap" size={14} /> Stream &amp; Search Cache</div>
                     <div className="st-desc">
                       Clear cached YouTube Music stream URLs if a song ever stops loading.
                     </div>
@@ -2908,10 +4458,10 @@ export default function App() {
                       style={{ marginTop: 8 }}
                       onClick={() => {
                         sendWindowCmd('clear-cache')
-                        showToast('🧹 Cleared stream and search cache!')
+                        showToast('Cleared stream and search cache!')
                       }}
                     >
-                      🧹 Clear Stream Cache
+                      <Icon name="trash" size={13} /> Clear Stream Cache
                     </button>
                   </div>
                 </div>
@@ -2920,7 +4470,7 @@ export default function App() {
               {settingsTab === 'updates' && (
                 <div className="settings-body">
                   <div className="storage-box">
-                    <div className="st-name">📦 Installed Version: v{APP_VERSION}</div>
+                    <div className="st-name title-with-icon"><Icon name="disc" size={14} /> Installed Version: v{APP_VERSION}</div>
                     <div className="st-desc" style={{ marginBottom: 8 }}>
                       GitHub Repository for Releases (Format: <code>username/repo</code>):
                     </div>
@@ -2932,22 +4482,24 @@ export default function App() {
                         placeholder="e.g. JohnssNoww001/ibaila"
                       />
                       <button className="top-pill active" onClick={checkForGitHubUpdates}>
-                        🔄 Check for Updates
+                        <Icon name="refresh" size={13} /> Check for Updates
                       </button>
                     </div>
                   </div>
 
                   <div className="storage-box">
-                    {updateStatus === 'checking' && <div>🔍 Checking GitHub Releases for {ghRepo}…</div>}
+                    {updateStatus === 'checking' && (
+                      <div className="title-with-icon"><Icon name="refresh" size={14} /> Checking GitHub Releases for {ghRepo}…</div>
+                    )}
                     {updateStatus === 'latest' && (
-                      <div style={{ color: '#4ade80', fontWeight: 700 }}>
-                        ✅ You are running the latest version (v{APP_VERSION})!
+                      <div className="update-ok title-with-icon">
+                        <Icon name="check" size={15} /> You are running the latest version (v{APP_VERSION})!
                       </div>
                     )}
                     {updateStatus === 'available' && latestRelease && (
                       <div>
-                        <div style={{ color: 'var(--accent)', fontWeight: 800, fontSize: 15 }}>
-                          🎉 New Update Available: {latestRelease.tag}
+                        <div className="update-new title-with-icon">
+                          <Icon name="sparkles" size={15} /> New Update Available: {latestRelease.tag}
                         </div>
                         <pre className="release-notes">{latestRelease.notes}</pre>
                         <div className="set-actions-row">
@@ -2957,13 +4509,13 @@ export default function App() {
                               sendWindowCmd('open-url', latestRelease.exeUrl || latestRelease.url)
                             }
                           >
-                            ⬇ Download Latest Release (.exe)
+                            <Icon name="download" size={13} /> Download Latest Release (.exe)
                           </button>
                           <button
                             className="top-pill"
                             onClick={() => sendWindowCmd('open-url', latestRelease.url)}
                           >
-                            View on GitHub
+                            <Icon name="globe" size={13} /> View on GitHub
                           </button>
                         </div>
                       </div>
@@ -3002,8 +4554,8 @@ export default function App() {
                   if (e.key === 'Escape') setSearchModalOpen(false)
                 }}
               />
-              <button className="top-pill active" onClick={() => runSearch(query)}>Search All</button>
-              <button className="top-pill" onClick={() => setSearchModalOpen(false)}>✕</button>
+              <button className="top-pill" onClick={() => runSearch(query)}>Search All</button>
+              <button className="top-pill" onClick={() => setSearchModalOpen(false)}><Icon name="x" size={14} /></button>
             </div>
             {suggestions.length > 0 ? (
               <div className="fsm-suggestions">
@@ -3028,14 +4580,14 @@ export default function App() {
                       <div className="sug-t">{s.title}</div>
                       <div className="sug-a">{s.artist}</div>
                     </div>
-                    <span className="sug-play">▶</span>
+                    <span className="sug-play"><Icon name="play" size={11} /></span>
                   </div>
                 ))}
               </div>
             ) : recentSearches.length > 0 ? (
               <div className="fsm-suggestions">
                 <div className="recent-head" style={{ padding: '4px 6px 6px' }}>
-                  <span>🕒 RECENT SEARCHES</span>
+                  <span><Icon name="clock" size={12} /> RECENT SEARCHES</span>
                   <button className="recent-clear-btn" onClick={() => setRecentSearches([])}>
                     Clear
                   </button>
@@ -3049,7 +4601,7 @@ export default function App() {
                       runSearch(term)
                     }}
                   >
-                    <span>🔍 {term}</span>
+                    <span><Icon name="search" size={12} /> {term}</span>
                   </div>
                 ))}
               </div>
@@ -3079,62 +4631,401 @@ export default function App() {
                 <div>
                   <div className="lib-title">Music Library</div>
                   <div className="lib-sub">
-                    {libTracks.length} songs from {libRoots.length} folder{libRoots.length === 1 ? '' : 's'}
+                    {libTracks.length} songs · {playlists.length} playlist{playlists.length === 1 ? '' : 's'} ·{' '}
+                    {likedTracks.length} liked
                   </div>
                 </div>
                 <button className="lib-x" onClick={() => setLibOpen(false)} title="Close (Esc)">
-                  ✕
+                  <Icon name="x" size={14} />
                 </button>
               </div>
 
-              <div className="lib-roots">
-                {libRoots.map((r) => (
-                  <span className="lib-chip" key={r} title={r}>
-                    {r.split(/[\\/]/).filter(Boolean).slice(-2).join(' / ') || r}
-                    <button onClick={() => libRemoveFolder(r)} title="Remove this folder from the library">
-                      ×
+              <div className="lib-tabs">
+                <button
+                  className={'lib-tab' + (libTab === 'songs' ? ' active' : '')}
+                  onClick={() => setLibTab('songs')}
+                >
+                  <Icon name="library" size={13} /> Songs
+                </button>
+                <button
+                  className={'lib-tab' + (libTab === 'playlists' ? ' active' : '')}
+                  onClick={() => setLibTab('playlists')}
+                >
+                  <Icon name="list" size={13} /> Playlists ({playlists.length})
+                </button>
+                <button
+                  className={'lib-tab' + (libTab === 'favorites' ? ' active' : '')}
+                  onClick={() => setLibTab('favorites')}
+                >
+                  <Icon name="heart" size={13} filled /> Favorites ({likedTracks.length})
+                </button>
+              </div>
+
+              {libTab === 'songs' && (
+                <>
+                  <div className="lib-roots">
+                    {libRoots.map((r) => (
+                      <span className="lib-chip" key={r} title={r}>
+                        {r.split(/[\\/]/).filter(Boolean).slice(-2).join(' / ') || r}
+                        <button onClick={() => libRemoveFolder(r)} title="Remove this folder from the library">
+                          ×
+                        </button>
+                      </span>
+                    ))}
+                    <button className="lib-btn" onClick={libAddFolder} disabled={!!libScan}>
+                      + Add folder
                     </button>
-                  </span>
-                ))}
-                <button className="lib-btn" onClick={libAddFolder} disabled={!!libScan}>
-                  + Add folder
-                </button>
-                <button className="lib-btn" onClick={libRescan} disabled={!libRoots.length || !!libScan}>
-                  Rescan
-                </button>
-              </div>
+                    <button className="lib-btn" onClick={libRescan} disabled={!libRoots.length || !!libScan}>
+                      Rescan
+                    </button>
+                  </div>
 
-              {libScan && (
-                <div className="lib-scan">
-                  Scanning your music…{libScan.total ? ` ${libScan.done} / ${libScan.total}` : ''}
-                </div>
+                  {libScan && (
+                    <div className="lib-scan">
+                      Scanning your music…{libScan.total ? ` ${libScan.done} / ${libScan.total}` : ''}
+                    </div>
+                  )}
+
+                  <div className="lib-tools">
+                    <input
+                      className="lib-search"
+                      placeholder="Search your library…"
+                      value={libQuery}
+                      onChange={(e) => setLibQuery(e.target.value)}
+                      autoFocus
+                    />
+                    <button className="lib-btn accent" onClick={() => libPlay(libFiltered, 0)} disabled={!libFiltered.length}>
+                      Play all
+                    </button>
+                    <button className="lib-btn" onClick={() => libPlay(libFiltered, 0, true)} disabled={!libFiltered.length}>
+                      Shuffle
+                    </button>
+                  </div>
+
+                  <LibraryPanel
+                    tracks={libFiltered}
+                    onPlay={onLibPlay}
+                    onMenu={onLibMenu}
+                    empty={
+                      libTracks.length
+                        ? 'No songs match your search.'
+                        : 'Click “+ Add folder” and pick the folder that holds your music (MP3, FLAC, M4A, WAV, OGG).'
+                    }
+                  />
+                </>
               )}
 
-              <div className="lib-tools">
-                <input
-                  className="lib-search"
-                  placeholder="Search your library…"
-                  value={libQuery}
-                  onChange={(e) => setLibQuery(e.target.value)}
-                  autoFocus
-                />
-                <button className="lib-btn accent" onClick={() => libPlay(libFiltered, 0)} disabled={!libFiltered.length}>
-                  Play all
-                </button>
-                <button className="lib-btn" onClick={() => libPlay(libFiltered, 0, true)} disabled={!libFiltered.length}>
-                  Shuffle
-                </button>
-              </div>
+              {libTab === 'playlists' &&
+                (() => {
+                  const pl = openPlaylistId ? playlists.find((p) => p.id === openPlaylistId) : null
+                  if (pl) {
+                    return (
+                      <div className="lib-pl-detail">
+                        <div className="lib-pl-bar">
+                          <button
+                            className="lib-btn lib-back-btn"
+                            onClick={() => {
+                              setOpenPlaylistId(null)
+                              setEditingPlaylistId(null)
+                              setPendingDeleteId(null)
+                            }}
+                          >
+                            <Icon name="chevron-left" size={14} /> All playlists
+                          </button>
+                          <div className="lib-pl-title" title={pl.name}>
+                            {pl.name}
+                          </div>
+                          <button
+                            className="lib-btn accent"
+                            disabled={!pl.tracks.length}
+                            onClick={() => playPlaylist(pl)}
+                          >
+                            <Icon name="play" size={11} /> Play all
+                          </button>
+                          <button
+                            className="lib-btn"
+                            disabled={!pl.tracks.length}
+                            onClick={() => playPlaylist(pl, true)}
+                          >
+                            Shuffle
+                          </button>
+                        </div>
+                        {pl.tracks.length === 0 ? (
+                          <div className="lib-empty">
+                            This playlist is empty. Open Songs or Favorites, press the “⋯” button on a song and choose
+                            “Add to playlist”.
+                          </div>
+                        ) : (
+                          <div className="lib-list">
+                            {pl.tracks.map((t, i) => {
+                              const playingThis = playingTrack?.id === t.id
+                              return (
+                                <div
+                                  key={t.id}
+                                  className={'lib-row pl-track' + (playingThis ? ' playing' : '')}
+                                  onClick={() => playTrackList(pl.tracks, i)}
+                                  onContextMenu={(e) => openRowMenu(e, t, 'playlist', pl.id)}
+                                >
+                                  <span className="pl-index">{playingThis ? <Icon name="play" size={11} /> : i + 1}</span>
+                                  <img
+                                    loading="lazy"
+                                    src={getArtworkUrl(t)}
+                                    alt=""
+                                    onError={(e) => handleImageFallback(e, t)}
+                                  />
+                                  <div className="lib-meta">
+                                    <div className="lib-rt">{t.title}</div>
+                                    <div className="lib-ra">{t.artist}</div>
+                                  </div>
+                                  <button
+                                    className="lib-row-btn"
+                                    title="Move up in playlist"
+                                    disabled={i === 0}
+                                    onClick={(e) => {
+                                      e.stopPropagation()
+                                      reorderPlaylistTracks(pl.id, i, i - 1)
+                                    }}
+                                  >
+                                    <Icon name="chevron-up" size={14} />
+                                  </button>
+                                  <button
+                                    className="lib-row-btn"
+                                    title="Move down in playlist"
+                                    disabled={i === pl.tracks.length - 1}
+                                    onClick={(e) => {
+                                      e.stopPropagation()
+                                      reorderPlaylistTracks(pl.id, i, i + 1)
+                                    }}
+                                  >
+                                    <Icon name="chevron-down" size={14} />
+                                  </button>
+                                  <button
+                                    className="lib-row-btn"
+                                    title="Remove from this playlist"
+                                    onClick={(e) => {
+                                      e.stopPropagation()
+                                      removeTrackFromPlaylist(pl.id, t.id)
+                                      showToast(`Removed "${t.title}" from "${pl.name}"`)
+                                    }}
+                                  >
+                                    <Icon name="x" size={13} />
+                                  </button>
+                                  <button
+                                    className="lib-row-btn"
+                                    title="Song options"
+                                    onClick={(e) => openRowMenu(e, t, 'playlist', pl.id)}
+                                  >
+                                    <Icon name="more" size={15} />
+                                  </button>
+                                </div>
+                              )
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )
+                  }
+                  return (
+                    <div className="lib-pl-wrap">
+                      <div className="lib-tools">
+                        <input
+                          className="lib-search"
+                          placeholder="Name your new playlist…"
+                          value={newPlaylistName}
+                          onChange={(e) => setNewPlaylistName(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') createPlaylistFromInput()
+                          }}
+                        />
+                        <button className="lib-btn accent" onClick={createPlaylistFromInput}>
+                          <Icon name="plus" size={13} /> New playlist
+                        </button>
+                      </div>
+                      {playlists.length === 0 ? (
+                        <div className="lib-empty">
+                          No playlists yet. Type a name above and click “New playlist”, or press “⋯” on any song and
+                          choose “Add to playlist”.
+                        </div>
+                      ) : (
+                        <div className="lib-list">
+                          {playlists.map((p, idx) => (
+                            <div
+                              key={p.id}
+                              className="lib-row pl-row"
+                              onClick={() => {
+                                if (editingPlaylistId !== p.id) setOpenPlaylistId(p.id)
+                              }}
+                            >
+                              <div className="pl-badge">
+                                <Icon name="list" size={18} />
+                              </div>
+                              <div className="lib-meta">
+                                {editingPlaylistId === p.id ? (
+                                  <input
+                                    autoFocus
+                                    className="lib-inline-input"
+                                    value={editingPlaylistName}
+                                    onChange={(e) => setEditingPlaylistName(e.target.value)}
+                                    onClick={(e) => e.stopPropagation()}
+                                    onBlur={commitPlaylistRename}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter') commitPlaylistRename()
+                                      if (e.key === 'Escape') {
+                                        e.stopPropagation()
+                                        setEditingPlaylistId(null)
+                                      }
+                                    }}
+                                  />
+                                ) : (
+                                  <div className="lib-rt">{p.name}</div>
+                                )}
+                                <div className="lib-ra">
+                                  {p.tracks.length} track{p.tracks.length === 1 ? '' : 's'}
+                                </div>
+                              </div>
+                              <button
+                                className="lib-row-btn play"
+                                title="Play playlist"
+                                disabled={!p.tracks.length}
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  playPlaylist(p)
+                                }}
+                              >
+                                <Icon name="play" size={13} />
+                              </button>
+                              <button
+                                className="lib-row-btn"
+                                title="Move playlist up"
+                                disabled={idx === 0}
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  reorderPlaylists(idx, idx - 1)
+                                }}
+                              >
+                                <Icon name="chevron-up" size={14} />
+                              </button>
+                              <button
+                                className="lib-row-btn"
+                                title="Move playlist down"
+                                disabled={idx === playlists.length - 1}
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  reorderPlaylists(idx, idx + 1)
+                                }}
+                              >
+                                <Icon name="chevron-down" size={14} />
+                              </button>
+                              <button
+                                className="lib-row-btn"
+                                title="Rename playlist"
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  setPendingDeleteId(null)
+                                  setEditingPlaylistId(p.id)
+                                  setEditingPlaylistName(p.name)
+                                }}
+                              >
+                                <Icon name="edit" size={13} />
+                              </button>
+                              {pendingDeleteId === p.id ? (
+                                <>
+                                  <button
+                                    className="lib-btn danger"
+                                    onClick={(e) => {
+                                      e.stopPropagation()
+                                      deletePlaylist(p.id)
+                                    }}
+                                  >
+                                    Delete?
+                                  </button>
+                                  <button
+                                    className="lib-btn"
+                                    onClick={(e) => {
+                                      e.stopPropagation()
+                                      setPendingDeleteId(null)
+                                    }}
+                                  >
+                                    Keep
+                                  </button>
+                                </>
+                              ) : (
+                                <button
+                                  className="lib-row-btn danger"
+                                  title="Delete playlist"
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    setEditingPlaylistId(null)
+                                    setPendingDeleteId(p.id)
+                                  }}
+                                >
+                                  <Icon name="trash" size={13} />
+                                </button>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )
+                })()}
 
-              <LibraryPanel
-                tracks={libFiltered}
-                onPlay={onLibPlay}
-                empty={
-                  libTracks.length
-                    ? 'No songs match your search.'
-                    : 'Click “+ Add folder” and pick the folder that holds your music (MP3, FLAC, M4A, WAV, OGG).'
-                }
-              />
+              {libTab === 'favorites' &&
+                (likedTracks.length === 0 ? (
+                  <div className="lib-empty">
+                    No favorites yet. Press the heart button on any song to save it here.
+                  </div>
+                ) : (
+                  <div className="lib-fav-wrap">
+                    <div className="lib-tools">
+                      <div className="lib-fav-note">Your liked songs, newest first.</div>
+                      <button className="lib-btn accent" onClick={() => playTrackList(likedTracks, 0)}>
+                        <Icon name="play" size={11} /> Play all
+                      </button>
+                      <button className="lib-btn" onClick={() => playTrackList(likedTracks, 0, true)}>
+                        Shuffle
+                      </button>
+                    </div>
+                    <div className="lib-list">
+                      {likedTracks.map((t, i) => (
+                        <div
+                          key={t.id}
+                          className={'lib-row' + (playingTrack?.id === t.id ? ' playing' : '')}
+                          onClick={() => playTrackList(likedTracks, i)}
+                          onContextMenu={(e) => openRowMenu(e, t, 'favorites')}
+                        >
+                          <img
+                            loading="lazy"
+                            src={getArtworkUrl(t)}
+                            alt=""
+                            onError={(e) => handleImageFallback(e, t)}
+                          />
+                          <div className="lib-meta">
+                            <div className="lib-rt">{t.title}</div>
+                            <div className="lib-ra">{t.artist}</div>
+                          </div>
+                          <button
+                            className="lib-row-btn liked"
+                            title="Remove from favorites"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              toggleLike(t)
+                            }}
+                          >
+                            <Icon name="heart" size={15} filled />
+                          </button>
+                          <button
+                            className="lib-row-btn"
+                            title="Song options"
+                            onClick={(e) => openRowMenu(e, t, 'favorites')}
+                          >
+                            <Icon name="more" size={15} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
             </motion.div>
           </motion.div>
         )}
@@ -3182,7 +5073,8 @@ export default function App() {
                 title="Click to switch between Queue and Liked Songs"
               >
                 <div className="sb-title">
-                  {sidebarTab === 'likes' ? `♥ Liked Songs (${likedTracks.length}) ⌄` : 'Continue Playing ⌄'}
+                  {sidebarTab === 'likes' ? `Liked Songs (${likedTracks.length})` : 'Continue Playing'}{' '}
+                  <Icon name="chevron-down" size={13} />
                 </div>
                 <div className="sb-sub">
                   {sidebarTab === 'likes'
@@ -3195,21 +5087,71 @@ export default function App() {
               <button
                 className={'sb-refresh-btn' + (sidebarTab === 'likes' ? ' active-like-tab' : '')}
                 onClick={() => setSidebarTab((t) => (t === 'queue' ? 'likes' : 'queue'))}
-                title="Toggle ♥ Liked Songs Playlist"
+                title="Toggle Liked Songs Playlist"
               >
-                {sidebarTab === 'likes' ? '♥' : '♡'}
+                <Icon name="heart" size={15} filled={sidebarTab === 'likes'} />
               </button>
             </div>
 
             <div className="sb-list">
               {activeSidebarList.map((t, i) => {
                 const isPlayingThis = playingTrack?.id === t.id
+                const isLiked = !!likedIds[t.id]
+                const isQueue = sidebarTab === 'queue'
+                const dragging = rowDrag?.list === 'queue' && rowDrag.from === i
+                const dropTarget = rowDrag?.list === 'queue' && rowDrag.over === i && rowDrag.from !== i
                 return (
                   <div
                     key={t.id}
-                    className={'sb-row' + (isPlayingThis ? ' on' : '')}
+                    className={
+                      'sb-row' +
+                      (isPlayingThis ? ' on' : '') +
+                      (isQueue ? ' sb-queue-row' : '') +
+                      (dragging ? ' dragging' : '') +
+                      (dropTarget ? ' drag-over' : '')
+                    }
                     onClick={() => playTrack(t, i)}
+                    onContextMenu={(e) => openRowMenu(e, t, isQueue ? 'queue' : 'favorites')}
+                    draggable={isQueue && !isPlayingThis}
+                    onDragStart={(e) => {
+                      if (!isQueue || isPlayingThis) return
+                      e.stopPropagation()
+                      try {
+                        e.dataTransfer.effectAllowed = 'move'
+                        e.dataTransfer.setData('application/x-sonix-row', String(i))
+                      } catch {}
+                      rowDragRef.current = { list: 'queue', from: i }
+                      setRowDrag({ list: 'queue', from: i, over: i })
+                    }}
+                    onDragOver={(e) => {
+                      if (!isQueue) return
+                      const d = rowDragRef.current
+                      if (!d || d.list !== 'queue') return
+                      e.preventDefault()
+                      e.stopPropagation()
+                      try {
+                        e.dataTransfer.dropEffect = 'move'
+                      } catch {}
+                      setRowDrag((prev) => (prev && prev.list === 'queue' && prev.over !== i ? { ...prev, over: i } : prev))
+                    }}
+                    onDrop={(e) => {
+                      if (!isQueue) return
+                      const d = rowDragRef.current
+                      if (!d || d.list !== 'queue') return
+                      e.preventDefault()
+                      e.stopPropagation()
+                      moveQueueItem(d.from, i)
+                      endRowDrag()
+                    }}
+                    onDragEnd={() => {
+                      if (rowDragRef.current) endRowDrag()
+                    }}
                   >
+                    {isQueue && !isPlayingThis && (
+                      <span className="sb-grip" aria-hidden="true">
+                        <Icon name="grip" size={12} />
+                      </span>
+                    )}
                     <img
                       key={t.id}
                       src={getArtworkUrl(t)}
@@ -3218,18 +5160,40 @@ export default function App() {
                     />
                     <div className="sb-meta">
                       <div className="sb-t">{t.title}</div>
-                      <div className="sb-a">{t.artist} ✰</div>
+                      <div className="sb-a">{t.artist}</div>
                     </div>
                     {isPlayingThis && (
                       <div className="eq-bars">
                         <span /><span /><span /><span />
                       </div>
                     )}
+                    <div className="sb-row-actions">
+                      <button
+                        className={'sb-act' + (isLiked ? ' liked' : '')}
+                        title={isLiked ? 'Remove from favorites' : 'Add to favorites'}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          toggleLike(t)
+                        }}
+                      >
+                        <Icon name="heart" size={13} filled={isLiked} />
+                      </button>
+                      <button
+                        className="sb-act"
+                        title="Song options"
+                        onClick={(e) => openRowMenu(e, t, isQueue ? 'queue' : 'favorites')}
+                      >
+                        <Icon name="more" size={15} />
+                      </button>
+                    </div>
                   </div>
                 )
               })}
               {sidebarTab === 'likes' && likedTracks.length === 0 && (
-                <div className="sb-msg">No liked songs yet. Click ♡ on any track to save it here!</div>
+                <div className="sb-msg">No liked songs yet. Press the heart button on any track to save it here!</div>
+              )}
+              {sidebarTab === 'queue' && results.length > 1 && (
+                <div className="sb-hint">Drag rows to reorder the queue. Right-click for more options.</div>
               )}
               {sidebarTab === 'queue' && msg && <div className="sb-msg">{msg}</div>}
             </div>
@@ -3383,14 +5347,14 @@ export default function App() {
                   onClick={() => changeVolume(Math.min(1, volume + 0.12))}
                   title="Volume Up"
                 >
-                  🔊
+                  <Icon name="volume" size={16} />
                 </button>
                 <button
                   className="vol-arc-ico bottom"
                   onClick={toggleMute}
                   title="Mute / Unmute"
                 >
-                  🔉
+                  <Icon name={muted ? 'mute' : 'volume'} size={16} />
                 </button>
 
                 <div
@@ -3406,7 +5370,7 @@ export default function App() {
                   />
                   <div className="dial-meta-overlay">
                     <div className="dial-title">{displayTrack?.title}</div>
-                    <div className="dial-artist">{displayTrack?.artist} ✰</div>
+                    <div className="dial-artist">{displayTrack?.artist}</div>
                     <div className="dial-time">
                       <span>{fmtPad(time)}</span>
                       <span>{fmtPad(totalDur)}</span>
@@ -3591,7 +5555,7 @@ export default function App() {
                 </motion.div>
               ) : (
                 <div className="ed-lyric-quote dim">
-                  {loadingLyrics ? 'Syncing editorial lyrics…' : '♪ Instrumental / Ready'}
+                  {loadingLyrics ? 'Syncing editorial lyrics…' : 'Instrumental / Ready'}
                 </div>
               )}
             </div>
@@ -3641,7 +5605,7 @@ export default function App() {
 
           <div className="bento-tile bento-lyrics-tile">
             <div className="bento-tile-head">
-              <span>💬 LIVE LYRICS</span>
+              <span className="title-with-icon"><Icon name="chat" size={13} /> LIVE LYRICS</span>
               <button className="bento-mini-btn" onClick={cycleOtherLyrics}>
                 Switch Version
               </button>
@@ -3659,7 +5623,7 @@ export default function App() {
                   />
                 ) : (
                   <div className="ib-lyric-wait">
-                    {loadingLyrics ? 'SYNCING…' : '♪  ♪  ♪'}
+                    {loadingLyrics ? 'SYNCING…' : 'Instrumental / Ready'}
                   </div>
                 )}
               </AnimatePresence>
@@ -3726,7 +5690,7 @@ export default function App() {
                 </motion.div>
               ) : (
                 <div className="cinema-subtitle-line dim">
-                  {loadingLyrics ? 'Loading subtitles…' : '♪'}
+                  {loadingLyrics ? 'Loading subtitles…' : 'Instrumental / Ready'}
                 </div>
               )}
             </AnimatePresence>
@@ -3902,7 +5866,7 @@ export default function App() {
                   onClick={() => toggleLike(displayTrack)}
                   title="Favorite"
                 >
-                  {likedIds[displayTrack?.id || ''] ? '♥' : '♡'}
+                  <Icon name="heart" size={15} filled={!!likedIds[displayTrack?.id || '']} />
                 </button>
                 <button
                   className="ib-sub-btn"
@@ -3918,7 +5882,7 @@ export default function App() {
                 onClick={() => setLyricsMode(!lyricsMode)}
                 title="Toggle Lyrics Stage (L)"
               >
-                💬
+                <Icon name="chat" size={15} />
               </button>
               <button
                 className="ib-ico-btn"
@@ -3932,7 +5896,7 @@ export default function App() {
                 onClick={() => setSidebarVisible(!sidebarVisible)}
                 title="Toggle Left Tracklist"
               >
-                🌙
+                <Icon name="panel" size={15} />
               </button>
               <VolumeControl volume={volume} muted={muted} onChange={changeVolume} onToggle={toggleMute} />
             </div>
@@ -3968,7 +5932,7 @@ export default function App() {
                     onClick={() => toggleLike(displayTrack)}
                     title="Favorite"
                   >
-                    {likedIds[displayTrack?.id || ''] ? '♥' : '♡'}
+                    <Icon name="heart" size={15} filled={!!likedIds[displayTrack?.id || '']} />
                   </button>
                 </div>
 
@@ -3994,7 +5958,7 @@ export default function App() {
                     onClick={() => setLyricsMode(!lyricsMode)}
                     title="Toggle Lyrics Stage"
                   >
-                    💬
+                    <Icon name="chat" size={15} />
                   </button>
                   <button
                     className="ib-ico-btn"
@@ -4008,7 +5972,7 @@ export default function App() {
                     onClick={() => setSidebarVisible(!sidebarVisible)}
                     title="Toggle Sidebar"
                   >
-                    🌙
+                    <Icon name="panel" size={15} />
                   </button>
                   <button
                     className="ib-ico-btn"
@@ -4083,7 +6047,7 @@ export default function App() {
                 </div>
 
                 <div className="drawer-lyrics-box">
-                  <div className="dl-badge">💬 LYRICS</div>
+                  <div className="dl-badge title-with-icon"><Icon name="chat" size={13} /> LYRICS</div>
                   <ChalkGlitchBackdrop activeLine={activeLine} prevText={prevLineText} />
                   <AnimatePresence mode="wait">
                     {activeLine >= 0 && lines[activeLine] ? (
@@ -4096,7 +6060,7 @@ export default function App() {
                       />
                     ) : (
                       <div className="ib-lyric-wait glitch-text" data-text="WAITING FOR?">
-                        {loadingLyrics ? 'WAITING FOR?…' : '♪  ♪  ♪'}
+                        {loadingLyrics ? 'WAITING FOR…' : 'Instrumental / Ready'}
                       </div>
                     )}
                   </AnimatePresence>
@@ -4127,7 +6091,7 @@ export default function App() {
               <div className="cc-now-row">
                 <span className="cc-now-badge">● NOW PLAYING</span>
                 <button className="cc-pin-btn" onClick={() => setThemeId(5)} title="Switch to Theme 5">
-                  📌
+                  <Icon name="pin" size={13} />
                 </button>
               </div>
               <div className="cc-title">{displayTrack?.title ?? 'No Track'}</div>
@@ -4176,15 +6140,184 @@ export default function App() {
               <div className="cc-footer-icons">
                 <span className="rec-dot" />
                 <VolumeControl volume={volume} muted={muted} onChange={changeVolume} onToggle={toggleMute} />
-                <button className="ib-ico-btn" onClick={() => setDrawerOpen(!drawerOpen)}>💬</button>
+                <button className="ib-ico-btn" onClick={() => setDrawerOpen(!drawerOpen)} title="Toggle Lyrics Drawer"><Icon name="chat" size={15} /></button>
                 <button className="ib-ico-btn" onClick={() => setFxOpen(!fxOpen)} title="Audio Effects"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="4" y1="21" x2="4" y2="14" /><line x1="4" y1="10" x2="4" y2="3" /><line x1="12" y1="21" x2="12" y2="12" /><line x1="12" y1="8" x2="12" y2="3" /><line x1="20" y1="21" x2="20" y2="16" /><line x1="20" y1="12" x2="20" y2="3" /><line x1="1" y1="14" x2="7" y2="14" /><line x1="9" y1="8" x2="15" y2="8" /><line x1="17" y1="16" x2="23" y2="16" /></svg></button>
-                <button className="ib-ico-btn" onClick={() => setSettingsOpen(true)}>⚙️</button>
+                <button className="ib-ico-btn" onClick={() => setSettingsOpen(true)} title="Settings"><Icon name="gear" size={15} /></button>
                 <button className="ib-ico-btn" onClick={() => setThemeId(5)} title="Next Theme"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></svg></button>
               </div>
             </div>
           </div>
         </div>
       )}
+
+      {/* ================= SONG OPTIONS MENU (queue, favorites, library, playlists) ================= */}
+      {rowMenu && (
+        <div
+          className="row-menu"
+          style={{ left: rowMenu.x, top: rowMenu.y }}
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+          onContextMenu={(e) => e.preventDefault()}
+        >
+          <div className="row-menu-head">
+            <div className="row-menu-title">{rowMenu.track.title}</div>
+            <div className="row-menu-sub">{rowMenu.track.artist}</div>
+          </div>
+          <button
+            className="row-menu-item"
+            onClick={() => {
+              putNextInQueue(rowMenu.track)
+              closeRowMenu()
+            }}
+          >
+            <Icon name="play" size={13} /> Play next
+          </button>
+          <button
+            className="row-menu-item"
+            onClick={() => {
+              addToQueueEnd(rowMenu.track)
+              closeRowMenu()
+            }}
+          >
+            <Icon name="plus" size={14} /> Add to queue
+          </button>
+          <button
+            className={'row-menu-item' + (rowSubOpen ? ' open' : '')}
+            onClick={() => setRowSubOpen((o) => !o)}
+          >
+            <Icon name="list" size={13} /> Add to playlist
+            <span className="row-menu-arrow">
+              <Icon name="chevron-right" size={13} />
+            </span>
+          </button>
+          {rowSubOpen && (
+            <div className="row-menu-sub-list">
+              {playlists.length === 0 && <div className="row-menu-empty">No playlists yet</div>}
+              {playlists.map((p) => {
+                const already = p.tracks.some((x) => x.id === rowMenu.track.id)
+                return (
+                  <button
+                    key={p.id}
+                    className="row-menu-item sub"
+                    onClick={() => {
+                      if (!already) addTrackToPlaylist(p.id, rowMenu.track)
+                      closeRowMenu()
+                    }}
+                  >
+                    <Icon name={already ? 'check' : 'note'} size={13} />
+                    <span className="row-menu-ellipsis">{p.name}</span>
+                    <span className="row-menu-count">{p.tracks.length}</span>
+                  </button>
+                )
+              })}
+              <button
+                className="row-menu-item sub new"
+                onClick={() => {
+                  const track = rowMenu.track
+                  addTrackToNewPlaylist(track)
+                  closeRowMenu()
+                }}
+              >
+                <Icon name="plus" size={13} /> New playlist
+              </button>
+            </div>
+          )}
+          <div className="row-menu-sep" />
+          <button
+            className="row-menu-item"
+            onClick={() => {
+              toggleLike(rowMenu.track)
+              closeRowMenu()
+            }}
+          >
+            <Icon name="heart" size={13} filled={!!likedIds[rowMenu.track.id]} />{' '}
+            {likedIds[rowMenu.track.id] ? 'Remove from favorites' : 'Add to favorites'}
+          </button>
+          {rowMenu.source === 'playlist' && rowMenu.playlistId && (
+            <button
+              className="row-menu-item danger"
+              onClick={() => {
+                removeTrackFromPlaylist(rowMenu.playlistId!, rowMenu.track.id)
+                showToast(`Removed "${rowMenu.track.title}" from the playlist`)
+                closeRowMenu()
+              }}
+            >
+              <Icon name="x" size={13} /> Remove from playlist
+            </button>
+          )}
+          {rowMenu.source === 'queue' && (
+            <button
+              className="row-menu-item danger"
+              disabled={playingTrack?.id === rowMenu.track.id}
+              title={playingTrack?.id === rowMenu.track.id ? "The song that's playing stays in the queue" : undefined}
+              onClick={() => {
+                removeFromQueue(rowMenu.track)
+                closeRowMenu()
+              }}
+            >
+              <Icon name="trash" size={13} /> Remove from queue
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* ================= KEYBOARD SHORTCUTS CHEAT SHEET ================= */}
+      <AnimatePresence>
+        {helpOpen && (
+          <motion.div
+            className="studio-modal-backdrop help-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setHelpOpen(false)}
+          >
+            <motion.div
+              className="studio-modal-card help-card"
+              initial={{ scale: 0.94, y: 16 }}
+              animate={{ scale: 1, y: 0 }}
+              exit={{ scale: 0.94, y: 16 }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="sm-header">
+                <div>
+                  <div className="sm-title title-with-icon"><Icon name="help" size={17} /> Keyboard Shortcuts</div>
+                  <div className="sm-sub">Quick keys that work anywhere in the player</div>
+                </div>
+                <button className="top-pill icon-pill" onClick={() => setHelpOpen(false)} title="Close (Esc)">
+                  <Icon name="x" size={14} />
+                </button>
+              </div>
+              <div className="help-grid">
+                {(
+                  [
+                    ['1 – 9', 'Switch to theme 1 to 9'],
+                    ['Space', 'Play or pause'],
+                    ['← / →', 'Skip back / forward 5 seconds'],
+                    ['↑ / ↓', 'Volume up / down'],
+                    ['M', 'Mute or unmute'],
+                    ['L', 'Toggle the lyrics stage'],
+                    ['/', 'Open or close search'],
+                    ['Ctrl + F', 'Open or close search'],
+                    ['Ctrl + L', 'Open your Music Library'],
+                    ['Ctrl + Shift + S', 'Save a lyric card image'],
+                    ['Esc', 'Close menus and pop-ups'],
+                    ['?', 'Show or hide this list'],
+                  ] as [string, string][]
+                ).map(([key, desc]) => (
+                  <div className="help-row" key={key}>
+                    <kbd>{key}</kbd>
+                    <span>{desc}</span>
+                  </div>
+                ))}
+              </div>
+              <div className="set-note">
+                Shortcuts pause while you are typing in a text box. Global hotkeys (Ctrl + Alt + …) are in Settings →
+                System.
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   )
 }
