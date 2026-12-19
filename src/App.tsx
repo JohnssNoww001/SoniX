@@ -1,0 +1,4190 @@
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
+import './App.css'
+
+const APP_VERSION = '1.0.0'
+
+// ── SVG Icons for high-end glowing transport & queue controls ──
+const PlayIcon = ({ size = 18 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor">
+    <path d="M7 4.5v15a1 1 0 0 0 1.52.85l12-7.5a1 1 0 0 0 0-1.7l-12-7.5A1 1 0 0 0 7 4.5z" />
+  </svg>
+)
+
+const PauseIcon = ({ size = 18 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor">
+    <path d="M6 5a1.5 1.5 0 0 1 3 0v14a1.5 1.5 0 0 1-3 0V5zm9 0a1.5 1.5 0 0 1 3 0v14a1.5 1.5 0 0 1-3 0V5z" />
+  </svg>
+)
+
+const PrevIcon = ({ size = 16 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+    <polygon points="19 20 9 12 19 4 19 20" fill="currentColor" />
+    <line x1="5" y1="19" x2="5" y2="5" />
+  </svg>
+)
+
+const NextIcon = ({ size = 16 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+    <polygon points="5 4 15 12 5 20 5 4" fill="currentColor" />
+    <line x1="19" y1="5" x2="19" y2="19" />
+  </svg>
+)
+
+const ShuffleIcon = ({ size = 15 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <polyline points="16 3 21 3 21 8" />
+    <line x1="4" y1="20" x2="21" y2="3" />
+    <polyline points="21 16 21 21 16 21" />
+    <line x1="15" y1="15" x2="21" y2="21" />
+    <line x1="4" y1="4" x2="9" y2="9" />
+  </svg>
+)
+
+const RepeatIcon = ({ mode = 'off', size = 15 }: { mode?: 'off' | 'all' | 'one'; size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ position: 'relative' }}>
+    <polyline points="17 1 21 5 17 9" />
+    <path d="M3 11V9a4 4 0 0 1 4-4h14" />
+    <polyline points="7 23 3 19 7 15" />
+    <path d="M21 13v2a4 4 0 0 1-4 4H3" />
+    {mode === 'one' && (
+      <text x="12" y="14" fontSize="8" fontWeight="bold" fill="currentColor" stroke="none" textAnchor="middle">1</text>
+    )}
+  </svg>
+)
+
+type Track = {
+  id: string
+  videoId?: string
+  title: string
+  artist: string
+  album: string
+  art: string
+  src: string
+  vidSrc: string
+  dur: number
+}
+type Line = { t: number; text: string }
+type ThemeId = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
+type DspPreset = 'normal' | 'phonk' | 'slowed' | 'nightcore' | 'vocal'
+
+const DEFAULT_ALBUM_ART = `data:image/svg+xml;utf8,${encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400">
+    <defs>
+      <radialGradient id="vbg" cx="50%" cy="50%" r="50%">
+        <stop offset="0%" stop-color="#2a2220"/>
+        <stop offset="45%" stop-color="#141010"/>
+        <stop offset="85%" stop-color="#0a0808"/>
+        <stop offset="100%" stop-color="#040404"/>
+      </radialGradient>
+      <radialGradient id="centerGlow" cx="50%" cy="50%" r="50%">
+        <stop offset="0%" stop-color="#ff7a18" stop-opacity="0.9"/>
+        <stop offset="100%" stop-color="#9a2400" stop-opacity="0.3"/>
+      </radialGradient>
+    </defs>
+    <rect width="400" height="400" fill="url(#vbg)"/>
+    <circle cx="200" cy="200" r="176" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="2"/>
+    <circle cx="200" cy="200" r="144" fill="none" stroke="rgba(255,255,255,0.04)" stroke-width="1.5"/>
+    <circle cx="200" cy="200" r="112" fill="none" stroke="rgba(255,255,255,0.05)" stroke-width="1.5"/>
+    <circle cx="200" cy="200" r="80" fill="none" stroke="rgba(255,255,255,0.03)" stroke-width="1.5"/>
+    <circle cx="200" cy="200" r="54" fill="url(#centerGlow)"/>
+    <circle cx="200" cy="200" r="18" fill="#0d0b0a"/>
+    <circle cx="200" cy="200" r="5" fill="#ffffff" fill-opacity="0.9"/>
+  </svg>`
+)}`
+
+const FALLBACK_ART = DEFAULT_ALBUM_ART
+
+// YouTube's hqdefault / sddefault thumbnails are 4:3 with black bars baked in.
+// The 16:9 versions (hq720, maxresdefault, mqdefault) have no bars, so when the card
+// crops them to a square you only see the real artwork.
+const YT_THUMB_RE = /^https?:\/\/i\.ytimg\.com\/vi(?:_webp)?\/([\w-]{6,})\/(?:default|mqdefault|hqdefault|sddefault|maxresdefault|hq720|[0-3])\.(?:jpg|webp)/i
+
+function ytThumb(id: string, kind: 'hq720' | 'maxresdefault' | 'mqdefault'): string {
+  return `https://i.ytimg.com/vi/${id}/${kind}.jpg`
+}
+
+function getArtworkUrl(t?: Track | null): string {
+  if (!t) return DEFAULT_ALBUM_ART
+  if (t.art && typeof t.art === 'string' && t.art.trim().length > 0) {
+    const m = t.art.match(YT_THUMB_RE)
+    return m ? ytThumb(m[1], 'hq720') : t.art
+  }
+  if (t.videoId) return ytThumb(t.videoId, 'hq720')
+  return DEFAULT_ALBUM_ART
+}
+
+function handleImageFallback(e: React.SyntheticEvent<HTMLImageElement>, t?: Track | null) {
+  const img = e.currentTarget
+  const step = Number(img.dataset.fbStep || 0)
+  const id = t?.videoId || img.src.match(YT_THUMB_RE)?.[1]
+
+  if (step === 0 && id) {
+    img.dataset.fbStep = '1'
+    img.src = ytThumb(id, 'maxresdefault')
+    return
+  }
+  if (step <= 1 && id) {
+    img.dataset.fbStep = '2'
+    img.src = ytThumb(id, 'mqdefault')
+    return
+  }
+  if (step <= 2) {
+    img.dataset.fbStep = '3'
+    img.src = DEFAULT_ALBUM_ART
+    return
+  }
+}
+
+const THEMES: Record<
+  ThemeId,
+  { name: string; accent: string; text: string; fg: string; clockStyle: string; lyricStyle: string }
+> = {
+  1: {
+    name: 'Theme 1 · Coverflow Pill',
+    accent: '#ff7b24',
+    text: '#ffae66',
+    fg: '#0d0907',
+    clockStyle: 'clock-style-1',
+    lyricStyle: 'lyric-style-1',
+  },
+  2: {
+    name: 'Theme 2 · Curved Arc Stage',
+    accent: '#ff642e',
+    text: '#ff9e75',
+    fg: '#0d0907',
+    clockStyle: 'clock-style-2',
+    lyricStyle: 'lyric-style-2',
+  },
+  3: {
+    name: 'Theme 3 · Radial Turntable',
+    accent: '#e8836b',
+    text: '#ffb49e',
+    fg: '#0d0907',
+    clockStyle: 'clock-style-3',
+    lyricStyle: 'lyric-style-3',
+  },
+  4: {
+    name: 'Theme 4 · Corner Drawer',
+    accent: '#d97356',
+    text: '#f4a488',
+    fg: '#0d0907',
+    clockStyle: 'clock-style-4',
+    lyricStyle: 'lyric-style-4',
+  },
+  5: {
+    name: 'Theme 5 · Vinyl Sleeve Studio',
+    accent: '#f59e0b',
+    text: '#fde68a',
+    fg: '#0d0907',
+    clockStyle: 'clock-style-5',
+    lyricStyle: 'lyric-style-5',
+  },
+  6: {
+    name: 'Theme 6 · Neon Cyber Deck',
+    accent: '#00f0ff',
+    text: '#a5f3fc',
+    fg: '#05080a',
+    clockStyle: 'clock-style-6',
+    lyricStyle: 'lyric-style-6',
+  },
+  7: {
+    name: 'Theme 7 · Editorial Split Stage',
+    accent: '#ec4899',
+    text: '#fbcfe8',
+    fg: '#0d0907',
+    clockStyle: 'clock-style-7',
+    lyricStyle: 'lyric-style-7',
+  },
+  8: {
+    name: 'Theme 8 · Floating Bento Grid',
+    accent: '#a78bfa',
+    text: '#ddd6fe',
+    fg: '#0d0907',
+    clockStyle: 'clock-style-8',
+    lyricStyle: 'lyric-style-8',
+  },
+  9: {
+    name: 'Theme 9 · Cinema Zen Mode',
+    accent: '#10b981',
+    text: '#a7f3d0',
+    fg: '#050907',
+    clockStyle: 'clock-style-9',
+    lyricStyle: 'lyric-style-9',
+  },
+}
+
+const EMBERS = Array.from({ length: 28 }, (_, i) => {
+  const edge = i % 4
+  const pos = ((i * 17) % 94) + 3
+  return {
+    id: i,
+    left: edge === 2 ? `${(i % 3) * 0.6}%` : edge === 3 ? `${99.2 - (i % 3) * 0.5}%` : `${pos}%`,
+    top: edge === 0 ? `${98.2 - (i % 3) * 0.7}%` : edge === 1 ? `${0.8 + (i % 3) * 0.6}%` : `${pos}%`,
+    size: 2 + (i % 4),
+    dur: 2.6 + (i % 5) * 0.7,
+    delay: (i % 7) * 0.4,
+  }
+})
+
+const enc = encodeURIComponent
+
+function mapRawToTrack(v: any): Track {
+  const searchQ = `${v.artist} - ${v.title}`
+  return {
+    id: v.id,
+    videoId: v.videoId,
+    title: v.title,
+    artist: v.artist,
+    album: v.album || 'YouTube Music',
+    art: v.art,
+    src: v.videoId
+      ? `http://127.0.0.1:45678/yt?id=${v.videoId}&dur=${v.dur || 0}`
+      : `http://127.0.0.1:45678/yt?q=${enc(searchQ)}&dur=${v.dur || 0}`,
+    vidSrc: `http://127.0.0.1:45678/yt?q=${enc(searchQ)}&type=video`,
+    dur: v.dur || 200,
+  }
+}
+
+async function searchCatalog(q: string): Promise<Track[]> {
+  const cleanQ = q.trim()
+  if (!cleanQ) return []
+
+  const [ytmTracks, itunesTracks] = await Promise.all([
+    fetch(`http://127.0.0.1:45678/ytsearch?q=${enc(cleanQ)}`)
+      .then((r) => r.json())
+      .then((list) => (Array.isArray(list) ? list : []).map(mapRawToTrack))
+      .catch(() => [] as Track[]),
+
+    fetch(`https://itunes.apple.com/search?term=${enc(cleanQ)}&media=music&entity=song&limit=25`)
+      .then((r) => r.json())
+      .then((j) =>
+        (j.results || [])
+          .filter((x: any) => x.trackName && x.artistName)
+          .map((x: any) => {
+            const dur = Math.round((x.trackTimeMillis ?? 0) / 1000)
+            const searchQ = `${x.artistName} - ${x.trackName}`
+            return {
+              id: `it-${x.trackId}`,
+              title: x.trackName,
+              artist: x.artistName,
+              album: x.collectionName || x.trackName,
+              art: (x.artworkUrl100 || '').replace('100x100', '600x600'),
+              src: `http://127.0.0.1:45678/yt?q=${enc(searchQ)}&dur=${dur}`,
+              vidSrc: `http://127.0.0.1:45678/yt?q=${enc(searchQ)}&type=video`,
+              dur,
+            }
+          })
+      )
+      .catch(() => [] as Track[]),
+  ])
+
+  const merged: Track[] = []
+  const seen = new Set<string>()
+
+  for (const t of [...ytmTracks, ...itunesTracks]) {
+    const key = `${t.title.toLowerCase().trim()}|${t.artist.toLowerCase().trim()}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    merged.push(t)
+    if (merged.length >= 45) break
+  }
+
+  return merged
+}
+
+function extractCoverColor(
+  imgUrl: string
+): Promise<{ accent: string; text: string; fg: string } | null> {
+  return new Promise((resolve) => {
+    if (!imgUrl) return resolve(null)
+    const img = new Image()
+    img.crossOrigin = 'Anonymous'
+    img.onload = () => {
+      try {
+        const canvas = document.createElement('canvas')
+        canvas.width = 24
+        canvas.height = 24
+        const ctx = canvas.getContext('2d')
+        if (!ctx) return resolve(null)
+        ctx.drawImage(img, 0, 0, 24, 24)
+        const data = ctx.getImageData(0, 0, 24, 24).data
+
+        let bestR = 232,
+          bestG = 131,
+          bestB = 107,
+          bestScore = -1
+        for (let i = 0; i < data.length; i += 16) {
+          const r = data[i],
+            g = data[i + 1],
+            b = data[i + 2]
+          const max = Math.max(r, g, b),
+            min = Math.min(r, g, b)
+          const lum = (max + min) / 2
+          const sat = max === min ? 0 : (max - min) / (255 - Math.abs(2 * lum - 255))
+          if (lum > 45 && lum < 215) {
+            const score = sat * 1.5 + (r > b ? 0.25 : 0)
+            if (score > bestScore) {
+              bestScore = score
+              bestR = r
+              bestG = g
+              bestB = b
+            }
+          }
+        }
+        const boost = (v: number) => Math.min(255, Math.round(v * 1.15 + 18))
+        const r = boost(bestR),
+          g = boost(bestG),
+          b = boost(bestB)
+        const accent = `rgb(${r}, ${g}, ${b})`
+        const text = `rgb(${Math.min(255, r + 45)}, ${Math.min(255, g + 45)}, ${Math.min(255, b + 45)})`
+        const perceivedLum = (0.299 * r + 0.587 * g + 0.114 * b) / 255
+        const fg = perceivedLum > 0.42 ? '#0d0907' : '#ffffff'
+
+        resolve({ accent, text, fg })
+      } catch {
+        resolve(null)
+      }
+    }
+    img.onerror = () => resolve(null)
+    img.src = imgUrl
+  })
+}
+
+function parseLrc(s: string): Line[] {
+  const out: Line[] = []
+  for (const row of s.split('\n')) {
+    const m = row.match(/^\[(\d+):(\d+(?:\.\d+)?)\]\s*(.*)$/)
+    if (m && m[3]) out.push({ t: Number(m[1]) * 60 + Number(m[2]), text: m[3].trim() })
+  }
+  return out
+}
+
+function cleanForLyrics(s: string): string {
+  return s
+    .replace(/\(.*?\)|\[.*?\]/g, '')
+    .replace(/\b(feat\.?|ft\.?|featuring)\b.*$/i, '')
+    .replace(/[-–—].*?(remix|version|edit|live|remaster).*$/i, '')
+    .replace(/[^\w\s']/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+async function getLyricsVersions(t: Track): Promise<Line[][]> {
+  const cleanTitle = cleanForLyrics(t.title) || t.title
+  const primaryArtist = cleanForLyrics(t.artist.split(',')[0].split('&')[0]) || t.artist
+
+  const urls = [
+    `https://lrclib.net/api/search?track_name=${enc(cleanTitle)}&artist_name=${enc(primaryArtist)}`,
+    `https://lrclib.net/api/search?q=${enc(primaryArtist + ' ' + cleanTitle)}`,
+  ]
+
+  const candidates: { score: number; lines: Line[] }[] = []
+  const seen = new Set<string>()
+
+  for (const u of urls) {
+    try {
+      const res = await fetch(u)
+      if (!res.ok) continue
+      const j = await res.json()
+      if (!Array.isArray(j)) continue
+
+      for (const c of j) {
+        if (!c.syncedLyrics) continue
+        const parsed = parseLrc(c.syncedLyrics)
+        if (!parsed.length) continue
+        const sig = parsed.slice(0, 3).map((l) => l.text).join('|')
+        if (seen.has(sig)) continue
+        seen.add(sig)
+
+        const durDiff = t.dur > 40 ? Math.abs((c.duration ?? 0) - t.dur) : 0
+        const artistMatch =
+          (c.artistName || '').toLowerCase().includes(primaryArtist.toLowerCase()) ||
+          primaryArtist.toLowerCase().includes((c.artistName || '').toLowerCase())
+        const score = durDiff + (artistMatch ? 0 : 15)
+        candidates.push({ score, lines: parsed })
+      }
+      if (candidates.length >= 4) break
+    } catch {}
+  }
+
+  candidates.sort((a, b) => a.score - b.score)
+  return candidates.map((c) => c.lines)
+}
+
+function fmt(s: number) {
+  if (!Number.isFinite(s) || s < 0) return '0:00'
+  const m = Math.floor(s / 60)
+  const r = Math.floor(s % 60)
+  return `${m}:${r.toString().padStart(2, '0')}`
+}
+
+function fmtPad(s: number) {
+  if (!Number.isFinite(s) || s < 0) return '00:00'
+  const m = Math.floor(s / 60)
+  const r = Math.floor(s % 60)
+  return `${m.toString().padStart(2, '0')}:${r.toString().padStart(2, '0')}`
+}
+
+function ChalkGlitchBackdrop({ activeLine, prevText }: { activeLine: number; prevText?: string }) {
+  const mode = Math.max(0, activeLine) % 3
+  const dynamicWords = prevText ? prevText.toUpperCase() : null
+  return (
+    <motion.div
+      key={`${mode}-${dynamicWords || 'static'}`}
+      className="chalk-backdrop-layer"
+      initial={{ opacity: 0, scale: 0.94, x: -6 }}
+      animate={{ opacity: 1, scale: 1, x: 0 }}
+      transition={{ duration: 0.35 }}
+    >
+      {mode === 0 && (
+        <div className="chalk-sketch-wrap">
+          <div className="chalk-sketch-words">
+            {dynamicWords || (
+              <>
+                WHEREVER<br />YOU GO<br />DO NOT<br />LOOK BACK
+              </>
+            )}
+          </div>
+          <svg className="chalk-sketch-svg" viewBox="0 0 280 90">
+            <path d="M 8 48 Q 35 5, 62 48 T 116 48 T 170 48 T 224 48" fill="none" stroke="currentColor" strokeWidth="2" />
+            <path d="M 10 68 L 245 63 M 22 76 L 195 79" fill="none" stroke="currentColor" strokeWidth="1.4" />
+          </svg>
+        </div>
+      )}
+      {mode === 1 && (
+        <div className="chalk-sketch-wrap">
+          <div className="chalk-sketch-words big">{dynamicWords || 'WIDE AWAKE!!'}</div>
+          <svg className="chalk-sketch-svg" viewBox="0 0 300 95">
+            <path d="M 12 35 C 55 5, 75 85, 118 28 C 155 -8, 185 88, 235 22 C 260 8, 275 68, 292 30" fill="none" stroke="currentColor" strokeWidth="2.2" />
+          </svg>
+        </div>
+      )}
+      {mode === 2 && (
+        <div className="chalk-sketch-wrap">
+          <div className="chalk-sketch-words">
+            {dynamicWords || (
+              <>
+                STAY CLOSE<br />STAY VERY LATE
+              </>
+            )}
+          </div>
+          <svg className="chalk-sketch-svg" viewBox="0 0 280 90">
+            <path d="M 10 52 L 26 22 L 42 70 L 58 18 L 74 64 L 90 32 L 108 55 L 255 48" fill="none" stroke="currentColor" strokeWidth="1.8" />
+          </svg>
+        </div>
+      )}
+    </motion.div>
+  )
+}
+
+function StageLyricPhrase({
+  line,
+  time,
+  nextTime,
+  themeId,
+}: {
+  line: Line
+  time: number
+  nextTime: number
+  themeId: ThemeId
+}) {
+  const words = line.text.toUpperCase().split(/\s+/).filter(Boolean)
+  const totalDur = Math.max(1.0, nextTime - line.t)
+
+  let activeWords = words
+  let phaseKey = 'full'
+  let phaseStart = line.t
+  let phaseDur = totalDur
+
+  if (words.length > 4) {
+    const mid = Math.ceil(words.length / 2)
+    const splitTime = line.t + totalDur * 0.48
+    const showSecond = time >= splitTime
+    activeWords = showSecond ? words.slice(mid) : words.slice(0, mid)
+    phaseKey = showSecond ? 'b' : 'a'
+    phaseStart = showSecond ? splitTime : line.t
+    phaseDur = showSecond ? totalDur * 0.52 : totalDur * 0.48
+  }
+
+  const phaseProgress = Math.max(0, Math.min(1, (time - phaseStart) / Math.max(0.2, phaseDur)))
+  const activeWordFloat = phaseProgress * activeWords.length
+
+  const hasLead = activeWords.length >= 2
+  const splitIdx = hasLead ? Math.min(2, activeWords.length - 1) : 0
+  const topWords = hasLead ? activeWords.slice(0, splitIdx) : []
+  const mainWords = hasLead ? activeWords.slice(splitIdx) : activeWords
+
+  const renderKaraokeWord = (w: string, globalIdx: number) => {
+    const wordFill = Math.max(0, Math.min(1, activeWordFloat - globalIdx))
+    const isSung = wordFill >= 0.95
+    const isCurrent = wordFill > 0.05 && wordFill < 0.95
+    return (
+      <span
+        key={globalIdx}
+        className={'karaoke-word' + (isSung ? ' sung' : '') + (isCurrent ? ' active-word' : '')}
+        style={{ '--w-fill': `${Math.round(wordFill * 100)}%` } as React.CSSProperties}
+      >
+        {w}{' '}
+      </span>
+    )
+  }
+
+  return (
+    <motion.div
+      key={`${line.t}-${phaseKey}`}
+      className={`ib-lyric-stack lyric-theme-${themeId} glitch-burst`}
+      initial={{ opacity: 0, y: 18, scale: 0.9, skewX: -8, filter: 'blur(6px)' }}
+      animate={{ opacity: 1, y: 0, scale: 1, skewX: 0, filter: 'blur(0px)' }}
+      exit={{ opacity: 0, y: -14, scale: 0.96, skewX: 6, filter: 'blur(5px)' }}
+      transition={{ type: 'spring', stiffness: 290, damping: 22 }}
+    >
+      {topWords.length > 0 && (
+        <div className="ib-lyric-lead glitch-text">
+          {topWords.map((w, idx) => renderKaraokeWord(w, idx))}
+        </div>
+      )}
+      <div className="ib-lyric-main glitch-text">
+        {mainWords.map((w, idx) => renderKaraokeWord(w, splitIdx + idx))}
+      </div>
+    </motion.div>
+  )
+}
+
+// ── localStorage helpers ──
+const LS_LIKES = 'ibaila-likes'
+const LS_LIKED_TRACKS = 'ibaila-liked-tracks'
+const LS_PREFS = 'ibaila-prefs'
+const LS_RECENTS = 'ibaila-recent-searches'
+
+function loadLikes(): Record<string, boolean> {
+  try {
+    const raw = localStorage.getItem(LS_LIKES)
+    return raw ? JSON.parse(raw) : {}
+  } catch { return {} }
+}
+
+function loadLikedTracks(): Track[] {
+  try {
+    const raw = localStorage.getItem(LS_LIKED_TRACKS)
+    return raw ? JSON.parse(raw) : []
+  } catch { return [] }
+}
+
+function loadPrefs() {
+  try {
+    const raw = localStorage.getItem(LS_PREFS)
+    return raw ? JSON.parse(raw) : {}
+  } catch { return {} }
+}
+
+function loadRecents(): string[] {
+  try {
+    const raw = localStorage.getItem(LS_RECENTS)
+    return raw ? JSON.parse(raw) : []
+  } catch { return [] }
+}
+
+const savedPrefs = loadPrefs()
+
+// ── Resume where you left off ──
+const LS_RESUME = 'ibaila-resume'
+type ResumeData = { track: Track; results: Track[]; focusIdx: number; time: number }
+
+function loadResume(): ResumeData | null {
+  try {
+    const raw = localStorage.getItem(LS_RESUME)
+    if (!raw) return null
+    const d = JSON.parse(raw)
+    if (!d?.track?.id || !Array.isArray(d.results) || d.results.length === 0) return null
+    return d as ResumeData
+  } catch {
+    return null
+  }
+}
+const savedResume = loadResume()
+
+// ── Per-song lyric sync memory ──
+const LS_SYNC = 'ibaila-sync-offsets'
+function loadSyncOffsets(): Record<string, number> {
+  try {
+    const raw = localStorage.getItem(LS_SYNC)
+    return raw ? JSON.parse(raw) : {}
+  } catch {
+    return {}
+  }
+}
+
+// ── Local music library (Electron only: exposed by electron/preload.cjs) ──
+type LibTrack = { id: string; path: string; title: string; artist: string; album: string; dur: number }
+type LibState = { roots: string[]; tracks: LibTrack[] }
+type SonixApi = {
+  getLibrary: () => Promise<LibState>
+  pickLibraryFolder: () => Promise<LibState>
+  scanLibrary: () => Promise<LibState>
+  removeLibraryFolder: (p: string) => Promise<LibState>
+  onLibraryProgress: (cb: (d: { done: number; total: number }) => void) => () => void
+  saveLyricCard: (bytes: Uint8Array, name: string) => Promise<string>
+  setExtrasOptions: (o: { closeToTray: boolean; notify: boolean }) => void
+  trackChanged: (info: { title: string; artist: string; art: string }) => void
+  discordConnect: (clientId: string) => void
+  discordActivity: (a: DiscordActivity | null) => void
+  onMediaCommand: (cb: (cmd: 'toggle' | 'next' | 'prev') => void) => () => void
+}
+type DiscordActivity = {
+  title: string
+  artist: string
+  album: string
+  art: string
+  playing: boolean
+  position: number
+  duration: number
+}
+declare global {
+  interface Window {
+    sonix?: SonixApi
+  }
+}
+
+function toB64Url(s: string): string {
+  const bytes = new TextEncoder().encode(s)
+  let bin = ''
+  bytes.forEach((b) => {
+    bin += String.fromCharCode(b)
+  })
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+}
+const libArt = (l: LibTrack) => `sonix-media://art/${toB64Url(l.path)}`
+const libSrc = (l: LibTrack) => `sonix-media://local/${toB64Url(l.path)}`
+function libToTrack(l: LibTrack): Track {
+  return {
+    id: l.id,
+    title: l.title,
+    artist: l.artist,
+    album: l.album || 'Music Library',
+    art: libArt(l),
+    src: libSrc(l),
+    vidSrc: '',
+    dur: l.dur,
+  }
+}
+function libFmt(sec: number): string {
+  if (!sec) return ''
+  return `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`
+}
+
+const LibraryPanel = memo(function LibraryPanel({
+  tracks,
+  empty,
+  onPlay,
+}: {
+  tracks: LibTrack[]
+  empty: string
+  onPlay: (list: LibTrack[], index: number) => void
+}) {
+  if (!tracks.length) return <div className="lib-empty">{empty}</div>
+  const shown = tracks.slice(0, 150)
+  return (
+    <div className="lib-list">
+      {shown.map((t, i) => (
+        <div className="lib-row" key={t.id} onClick={() => onPlay(tracks, i)}>
+          <img
+            loading="lazy"
+            src={libArt(t)}
+            alt=""
+            onError={(e) => {
+              e.currentTarget.style.visibility = 'hidden'
+            }}
+          />
+          <div className="lib-meta">
+            <div className="lib-rt">{t.title}</div>
+            <div className="lib-ra">
+              {t.artist}
+              {t.album ? ` · ${t.album}` : ''}
+            </div>
+          </div>
+          <div className="lib-dur">{libFmt(t.dur)}</div>
+        </div>
+      ))}
+      {tracks.length > shown.length && (
+        <div className="lib-more">
+          Showing the first {shown.length} of {tracks.length}. Use the search box to narrow it down.
+        </div>
+      )}
+    </div>
+  )
+})
+
+// ── Lyric card: draws the current line + cover into a shareable image ──
+function loadImage(url: string): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    if (!url) return resolve(null)
+    const img = new Image()
+    img.crossOrigin = 'anonymous'
+    img.onload = () => resolve(img)
+    img.onerror = () => resolve(null)
+    img.src = url
+  })
+}
+
+function toRGB(color: string): [number, number, number] {
+  const c = document.createElement('canvas')
+  c.width = 1
+  c.height = 1
+  const g = c.getContext('2d')!
+  g.fillStyle = '#ff8c28'
+  g.fillStyle = color
+  g.fillRect(0, 0, 1, 1)
+  const d = g.getImageData(0, 0, 1, 1).data
+  return [d[0], d[1], d[2]]
+}
+
+function wrapText(g: CanvasRenderingContext2D, text: string, maxW: number): string[] {
+  const words = text.split(/\s+/).filter(Boolean)
+  const out: string[] = []
+  let line = ''
+  for (const w of words) {
+    const test = line ? `${line} ${w}` : w
+    if (g.measureText(test).width > maxW && line) {
+      out.push(line)
+      line = w
+    } else {
+      line = test
+    }
+  }
+  if (line) out.push(line)
+  return out
+}
+
+function fitText(g: CanvasRenderingContext2D, text: string, maxW: number): string {
+  if (g.measureText(text).width <= maxW) return text
+  let t = text
+  while (t.length > 1 && g.measureText(t + '…').width > maxW) t = t.slice(0, -1)
+  return t.trimEnd() + '…'
+}
+
+async function renderLyricCard(o: {
+  text: string
+  title: string
+  artist: string
+  accent: string
+  covers: string[]
+}): Promise<Blob> {
+  try {
+    await document.fonts.load('800 48px Inter')
+  } catch {}
+  let cover: HTMLImageElement | null = null
+  for (const u of o.covers) {
+    cover = await loadImage(u)
+    if (cover) break
+  }
+  const [ar, ag, ab] = toRGB(o.accent)
+  const rgba = (a: number) => `rgba(${ar}, ${ag}, ${ab}, ${a})`
+  const W = 1080
+  const H = 1350
+  const FONT = 'Inter, "Segoe UI", system-ui, sans-serif'
+
+  const draw = (withCover: boolean): HTMLCanvasElement => {
+    const c = document.createElement('canvas')
+    c.width = W
+    c.height = H
+    const g = c.getContext('2d')!
+    g.fillStyle = '#0b0807'
+    g.fillRect(0, 0, W, H)
+
+    if (withCover && cover) {
+      const s = Math.max(W / cover.width, H / cover.height) * 1.25
+      const w = cover.width * s
+      const h = cover.height * s
+      g.save()
+      g.filter = 'blur(70px) saturate(1.5)'
+      g.globalAlpha = 0.7
+      g.drawImage(cover, (W - w) / 2, (H - h) / 2, w, h)
+      g.restore()
+    }
+    const glow = g.createRadialGradient(W / 2, 470, 40, W / 2, 470, 820)
+    glow.addColorStop(0, rgba(0.38))
+    glow.addColorStop(1, rgba(0))
+    g.fillStyle = glow
+    g.fillRect(0, 0, W, H)
+    const shade = g.createLinearGradient(0, 0, 0, H)
+    shade.addColorStop(0, 'rgba(0,0,0,0.25)')
+    shade.addColorStop(0.55, 'rgba(0,0,0,0.55)')
+    shade.addColorStop(1, 'rgba(0,0,0,0.85)')
+    g.fillStyle = shade
+    g.fillRect(0, 0, W, H)
+
+    g.textAlign = 'center'
+    g.textBaseline = 'alphabetic'
+    g.fillStyle = 'rgba(255,255,255,0.55)'
+    g.font = `700 26px ${FONT}`
+    g.fillText('S O N I X', W / 2, 80)
+
+    if (withCover && cover) {
+      const cs = 400
+      const cx = (W - cs) / 2
+      const cy = 112
+      g.save()
+      g.beginPath()
+      g.roundRect(cx, cy, cs, cs, 36)
+      g.shadowColor = rgba(0.55)
+      g.shadowBlur = 60
+      g.fillStyle = '#000'
+      g.fill()
+      g.shadowBlur = 0
+      g.clip()
+      const ss = Math.min(cover.width, cover.height)
+      g.drawImage(cover, (cover.width - ss) / 2, (cover.height - ss) / 2, ss, ss, cx, cy, cs, cs)
+      g.restore()
+      g.strokeStyle = rgba(0.7)
+      g.lineWidth = 3
+      g.beginPath()
+      g.roundRect(cx, cy, cs, cs, 36)
+      g.stroke()
+    }
+
+    g.fillStyle = rgba(0.95)
+    g.font = '900 150px Georgia, serif'
+    g.fillText('\u201C', W / 2, 660)
+
+    const maxW = 880
+    let fs = 96
+    let lines: string[] = []
+    for (; fs >= 46; fs -= 4) {
+      g.font = `800 ${fs}px ${FONT}`
+      lines = wrapText(g, o.text, maxW)
+      if (lines.length * fs * 1.18 <= 450) break
+    }
+    const lh = fs * 1.18
+    let y = 690 + (450 - lines.length * lh) / 2 + fs * 0.85
+    g.fillStyle = '#ffffff'
+    g.shadowColor = 'rgba(0,0,0,0.6)'
+    g.shadowBlur = 24
+    for (const ln of lines) {
+      g.fillText(ln, W / 2, y)
+      y += lh
+    }
+    g.shadowBlur = 0
+
+    g.fillStyle = rgba(1)
+    g.beginPath()
+    g.roundRect(W / 2 - 36, 1190, 72, 6, 3)
+    g.fill()
+
+    g.fillStyle = '#ffffff'
+    g.font = `700 44px ${FONT}`
+    g.fillText(fitText(g, o.title, 900), W / 2, 1262)
+    g.fillStyle = 'rgba(255,255,255,0.7)'
+    g.font = `500 32px ${FONT}`
+    g.fillText(fitText(g, o.artist, 900), W / 2, 1308)
+    return c
+  }
+
+  const toBlobP = (c: HTMLCanvasElement) =>
+    new Promise<Blob>((res, rej) =>
+      c.toBlob((b) => (b ? res(b) : rej(new Error('toBlob failed'))), 'image/png')
+    )
+  try {
+    return await toBlobP(draw(true))
+  } catch {
+    return await toBlobP(draw(false))
+  }
+}
+
+// ── Background that crossfades when the song changes ──
+function ArtBackground({ url }: { url: string }) {
+  const [layers, setLayers] = useState<{ id: number; url: string }[]>([{ id: 0, url }])
+  const idRef = useRef(0)
+  useEffect(() => {
+    let cancelled = false
+    let timer = 0
+    const img = new Image()
+    img.onload = () => {
+      if (cancelled) return
+      setLayers((prev) => {
+        if (prev[prev.length - 1]?.url === url) return prev
+        idRef.current += 1
+        return [...prev.slice(-1), { id: idRef.current, url }]
+      })
+      timer = window.setTimeout(() => setLayers((prev) => prev.slice(-1)), 1100)
+    }
+    img.src = url
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [url])
+  return (
+    <>
+      {layers.map((l) => (
+        <div key={l.id} className="artbg" style={{ backgroundImage: `url("${l.url}")` }} />
+      ))}
+    </>
+  )
+}
+
+// ── Focus-style lyrics: the current line is big and bright, the rest fade and blur by distance ──
+const FocusLyrics = memo(
+  function FocusLyrics({
+    lines,
+    active,
+    seekRef,
+  }: {
+    lines: Line[]
+    active: number
+    seekRef: React.MutableRefObject<(t: number) => void>
+  }) {
+    const wrapRef = useRef<HTMLDivElement>(null)
+    const listRef = useRef<HTMLDivElement>(null)
+    const itemRefs = useRef<(HTMLDivElement | null)[]>([])
+
+    const center = useCallback(() => {
+      const wrap = wrapRef.current
+      const list = listRef.current
+      const el = itemRefs.current[Math.max(0, active)]
+      if (!wrap || !list || !el) return
+      const y = el.offsetTop + el.offsetHeight / 2 - wrap.clientHeight / 2
+      list.style.transform = `translate3d(0, ${-y}px, 0)`
+    }, [active])
+
+    useLayoutEffect(() => {
+      center()
+    }, [center, lines])
+
+    useEffect(() => {
+      window.addEventListener('resize', center)
+      return () => window.removeEventListener('resize', center)
+    }, [center])
+
+    return (
+      <div className="focus-lyrics" ref={wrapRef}>
+        <div className="focus-list" ref={listRef}>
+          {lines.map((l, i) => {
+            const d = i - active
+            const ad = Math.abs(d)
+            return (
+              <div
+                key={i}
+                ref={(el) => {
+                  itemRefs.current[i] = el
+                }}
+                className={'fl-line' + (d === 0 ? ' on' : '') + (ad > 6 ? ' far' : '')}
+                style={{ '--d': Math.min(ad, 6) } as React.CSSProperties}
+                onClick={() => seekRef.current(l.t)}
+                title="Jump to this line"
+              >
+                {l.text}
+              </div>
+            )
+          })}
+        </div>
+      </div>
+    )
+  },
+  (a, b) => a.lines === b.lines && a.active === b.active
+)
+
+function VolumeControl({
+  volume,
+  muted,
+  onChange,
+  onToggle,
+}: {
+  volume: number
+  muted: boolean
+  onChange: (v: number) => void
+  onToggle: () => void
+}) {
+  const v = muted ? 0 : volume
+  const pct = Math.round(v * 100)
+  const svgProps = {
+    width: 16,
+    height: 16,
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 2,
+    strokeLinecap: 'round' as const,
+    strokeLinejoin: 'round' as const,
+  }
+  return (
+    <div
+      className="vol-ctl"
+      onWheel={(e) => {
+        e.stopPropagation()
+        onChange(v + (e.deltaY < 0 ? 0.05 : -0.05))
+      }}
+    >
+      <button className="ib-ico-btn" onClick={onToggle} title={muted || volume === 0 ? 'Unmute' : 'Mute'}>
+        <svg {...svgProps}>
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+          {v === 0 ? (
+            <>
+              <line x1="22" y1="9" x2="16" y2="15" />
+              <line x1="16" y1="9" x2="22" y2="15" />
+            </>
+          ) : (
+            <>
+              <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+              {v >= 0.5 && <path d="M19 5a10 10 0 0 1 0 14" />}
+            </>
+          )}
+        </svg>
+      </button>
+      <div className="vol-pop">
+        <div className="vol-pop-card">
+          <input
+            className="vol-range"
+            type="range"
+            min={0}
+            max={100}
+            step={1}
+            value={pct}
+            aria-label="Volume"
+            style={{ '--fill': `${pct}%` } as React.CSSProperties}
+            onChange={(e) => onChange(Number(e.target.value) / 100)}
+          />
+          <span className="vol-pct">{pct}</span>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// Shared "idle" spectrum array: keeping the same reference lets React skip re-renders while paused
+const IDLE_BARS: number[] = Array(28).fill(8)
+
+type CoverCardProps = {
+  t: Track
+  i: number
+  d: number
+  onPick: (t: Track, i: number, isCenter: boolean) => void
+}
+
+// One coverflow card. Its movement runs on CSS transitions (GPU-driven), so it stays
+// fluid even while the rest of the app updates every frame. Memoized so the
+// per-frame updates never re-render the cards.
+const CoverCard = memo(function CoverCard({ t, i, d, onPick }: CoverCardProps) {
+  const isCenter = d === 0
+  const abs = Math.abs(d)
+  const scale = isCenter ? 1 : Math.max(0.68, 0.84 - abs * 0.08)
+  const rotate = Math.max(-55, Math.min(55, -d * 28))
+  const opacity = abs > 3 ? 0 : abs > 2 ? 0.35 : 1 - abs * 0.18
+  return (
+    <div
+      className={'card flow-card' + (isCenter ? ' center-card' : '')}
+      onClick={() => onPick(t, i, isCenter)}
+      style={{
+        transform: `translate3d(${d * 155}px, 0, 0) rotateY(${rotate}deg) scale(${scale})`,
+        opacity,
+        zIndex: 100 - abs,
+        pointerEvents: abs > 3 ? 'none' : 'auto',
+      }}
+    >
+      <img
+        key={t.id}
+        src={getArtworkUrl(t)}
+        alt=""
+        onError={(e) => handleImageFallback(e, t)}
+      />
+      <div className="card-overlay">
+        <div className="co-eq">|||</div>
+        <div className="co-title">{t.title}</div>
+        <div className="co-artist">{t.artist}</div>
+      </div>
+    </div>
+  )
+})
+
+export default function App() {
+  const audioRef = useRef<HTMLAudioElement>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+
+  // Web Audio API refs for Real Beat-Reactive Visualizer + DSP Bass Boost Studio
+  const audioCtxRef = useRef<AudioContext | null>(null)
+  const analyserRef = useRef<AnalyserNode | null>(null)
+  const bassFilterRef = useRef<BiquadFilterNode | null>(null)
+  const trebleFilterRef = useRef<BiquadFilterNode | null>(null)
+
+  const [themeId, setThemeId] = useState<ThemeId>((savedPrefs.themeId as ThemeId) || 3)
+
+  // Theme-switch animation: a short frosted "veil" fades out while the new layout eases in
+  const [themeFx, setThemeFx] = useState(0)
+  const [veilOn, setVeilOn] = useState(false)
+  const firstThemeRef = useRef(true)
+  useLayoutEffect(() => {
+    if (firstThemeRef.current) {
+      firstThemeRef.current = false
+      return
+    }
+    setThemeFx((n) => n + 1)
+    setVeilOn(true)
+    const id = window.setTimeout(() => setVeilOn(false), 800)
+    return () => window.clearTimeout(id)
+  }, [themeId])
+  const [query, setQuery] = useState('')
+  const [searchFocused, setSearchFocused] = useState(false)
+  const [searchModalOpen, setSearchModalOpen] = useState(false)
+  const [suggestions, setSuggestions] = useState<Track[]>([])
+  const [recentSearches, setRecentSearches] = useState<string[]>(loadRecents)
+
+  // Search/Browse list vs Liked Playlist tab
+  const [results, setResults] = useState<Track[]>(() => savedResume?.results ?? [])
+  const [sidebarTab, setSidebarTab] = useState<'queue' | 'likes'>('queue')
+  const [focusIdx, setFocusIdx] = useState(() => savedResume?.focusIdx ?? 0)
+  const resumeAtRef = useRef<{ id: string; time: number } | null>(
+    savedResume ? { id: savedResume.track.id, time: savedResume.time } : null
+  )
+  const seekLineRef = useRef<(t: number) => void>(() => {})
+  const pickCardRef = useRef<(t: Track, i: number, isCenter: boolean) => void>(() => {})
+  pickCardRef.current = (t, i, isCenter) => {
+    if (isCenter) playTrack(t, i)
+    else setFocusIdx(i)
+  }
+  const onPickCard = useCallback((t: Track, i: number, isCenter: boolean) => pickCardRef.current(t, i, isCenter), [])
+  const [hoverWheelIdx, setHoverWheelIdx] = useState<number | null>(null)
+
+  // Active Playback state
+  const [playingTrack, setPlayingTrack] = useState<Track | null>(null)
+  const [started, setStarted] = useState(false)
+  const [playing, setPlaying] = useState(false)
+  const [loadingAudio, setLoadingAudio] = useState(false)
+  const [time, setTime] = useState(0)
+  const [duration, setDuration] = useState(0)
+  const [volume, setVolume] = useState(savedPrefs.volume ?? 0.82)
+  const [muted, setMuted] = useState(false)
+  const [shuffle, setShuffle] = useState(savedPrefs.shuffle ?? false)
+  const [repeatMode, setRepeatMode] = useState<'off' | 'all' | 'one'>(savedPrefs.repeatMode ?? 'off')
+  const [autoRadio, setAutoRadio] = useState(savedPrefs.autoRadio ?? true)
+
+  // Real-Time DSP Audio Studio state (Slowed+Reverb, Phonk Bass Boost, Nightcore)
+  const [fxOpen, setFxOpen] = useState(false)
+  const [dspPreset, setDspPreset] = useState<DspPreset>('normal')
+  const [bassGain, setBassGain] = useState<number>(savedPrefs.bassGain ?? 0)
+  const [trebleGain, setTrebleGain] = useState<number>(savedPrefs.trebleGain ?? 0)
+  const [playbackSpeed, setPlaybackSpeed] = useState<number>(savedPrefs.playbackSpeed ?? 1.0)
+  const [preservePitch, setPreservePitch] = useState<boolean>(false)
+
+  // Real Beat-Reactive Spectrum Bars (28 bars) & Bass Pulse (0..1)
+  const [freqBars, setFreqBars] = useState<number[]>(() => Array(28).fill(8))
+  const [bassPulse, setBassPulse] = useState(0)
+  const [beatReactiveGlow, setBeatReactiveGlow] = useState(savedPrefs.beatReactiveGlow ?? true)
+  const [artBounceEnabled, setArtBounceEnabled] = useState<boolean>(savedPrefs.artBounceEnabled ?? true)
+  const [embersEnabled, setEmbersEnabled] = useState(savedPrefs.embersEnabled ?? true)
+  const [lyricFocus, setLyricFocus] = useState<boolean>(savedPrefs.lyricFocus ?? true)
+  const [idleHide, setIdleHide] = useState<boolean>(savedPrefs.idleHide ?? true)
+  const [idle, setIdle] = useState(false)
+  const [libOpen, setLibOpen] = useState(false)
+  const [libRoots, setLibRoots] = useState<string[]>([])
+  const [libTracks, setLibTracks] = useState<LibTrack[]>([])
+  const [libScan, setLibScan] = useState<{ done: number; total: number } | null>(null)
+  const [libQuery, setLibQuery] = useState('')
+  const [closeToTray, setCloseToTray] = useState<boolean>(savedPrefs.closeToTray ?? true)
+  const [notifyOn, setNotifyOn] = useState<boolean>(savedPrefs.notifyOn ?? true)
+  const [discordOn, setDiscordOn] = useState<boolean>(savedPrefs.discordOn ?? false)
+  const [discordId, setDiscordId] = useState<string>(savedPrefs.discordId ?? '')
+  const mediaCmdRef = useRef<(c: 'toggle' | 'next' | 'prev') => void>(() => {})
+  const exportCardRef = useRef<() => void>(() => {})
+  const libPlayRef = useRef<(list: LibTrack[], index: number, shuffled?: boolean) => void>(() => {})
+  const onLibPlay = useCallback((list: LibTrack[], index: number) => libPlayRef.current(list, index), [])
+  const libFiltered = useMemo(() => {
+    const q = libQuery.trim().toLowerCase()
+    if (!q) return libTracks
+    return libTracks.filter((t) => `${t.title} ${t.artist} ${t.album}`.toLowerCase().includes(q))
+  }, [libTracks, libQuery])
+  const beatMapRef = useRef<{ onsets: Float32Array; stepSec: number } | null>(null)
+  const pulseRef = useRef(0)
+
+  // Offline Download & Drag-Drop state
+  const [downloadingTrack, setDownloadingTrack] = useState(false)
+  const [toastMsg, setToastMsg] = useState('')
+  const [customVideoUrl, setCustomVideoUrl] = useState<string | null>(null)
+  const [isDraggingOver, setIsDraggingOver] = useState(false)
+
+  // Settings & GitHub Updater Modal state
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsTab, setSettingsTab] = useState<'general' | 'storage' | 'updates'>('general')
+  const [ghRepo, setGhRepo] = useState(savedPrefs.ghRepo || 'JohnssNoww001/ibaila')
+  const [updateStatus, setUpdateStatus] = useState<'idle' | 'checking' | 'latest' | 'available' | 'error'>('idle')
+  const [latestRelease, setLatestRelease] = useState<{ tag: string; notes: string; url: string; exeUrl?: string } | null>(null)
+  const [downloadsFolder, setDownloadsFolder] = useState('Local Offline Library')
+
+  useEffect(() => {
+    fetch('http://127.0.0.1:45678/window?action=status')
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.downloadsDir) setDownloadsFolder(d.downloadsDir)
+      })
+      .catch(() => {})
+  }, [])
+
+  // Sleep Timer state
+  const [sleepRemaining, setSleepRemaining] = useState<number | null>(null)
+
+  // Favorites & Dynamic Colors
+  const [likedIds, setLikedIds] = useState<Record<string, boolean>>(loadLikes)
+  const [likedTracks, setLikedTracks] = useState<Track[]>(loadLikedTracks)
+  const [dynColors, setDynColors] = useState<{ accent: string; text: string; fg: string } | null>(null)
+  const [autoColor, setAutoColor] = useState(savedPrefs.autoColor ?? true)
+
+  // Lyrics & View toggles
+  const [lyricsMode, setLyricsMode] = useState(false)
+  const [hideStageCard, setHideStageCard] = useState(false)
+  const [syncPopupOpen, setSyncPopupOpen] = useState(false)
+  const [drawerOpen, setDrawerOpen] = useState(true)
+  const [sidebarVisible, setSidebarVisible] = useState(true)
+  const [showWallClock, setShowWallClock] = useState(true)
+  const [lyricVersions, setLyricVersions] = useState<Line[][]>([])
+  const [lyricVerIdx, setLyricVerIdx] = useState(0)
+  const [loadingLyrics, setLoadingLyrics] = useState(false)
+  const [offset, setOffset] = useState(0)
+
+  const [videoMode, setVideoMode] = useState(savedPrefs.videoMode ?? true)
+  const [vidFailed, setVidFailed] = useState(false)
+  const [msg, setMsg] = useState('')
+  const [nowDate, setNowDate] = useState(new Date())
+
+  const activeSidebarList = sidebarTab === 'likes' ? likedTracks : results
+
+  function showToast(text: string) {
+    setToastMsg(text)
+    setTimeout(() => setToastMsg((cur) => (cur === text ? '' : cur)), 3800)
+  }
+
+  // Web Audio API safe initialization (kept decoupled from <audio> to prevent CORS silent audio muting)
+  function ensureWebAudioGraph() {
+    // No-op: Do NOT call createMediaElementSource on the audio element.
+    // The native HTMLAudioElement outputs directly to system speakers.
+  }
+
+  // Update Bass & Treble BiquadFilters in real time
+  useEffect(() => {
+    if (bassFilterRef.current) bassFilterRef.current.gain.value = bassGain
+    if (trebleFilterRef.current) trebleFilterRef.current.gain.value = trebleGain
+  }, [bassGain, trebleGain])
+
+  // Update Playback Speed & Pitch (Slowed+Reverb / Nightcore)
+  useEffect(() => {
+    const a = audioRef.current
+    if (!a) return
+    a.playbackRate = playbackSpeed
+    ;(a as any).preservesPitch = preservePitch
+    ;(a as any).mozPreservesPitch = preservePitch
+    ;(a as any).webkitPreservesPitch = preservePitch
+  }, [playbackSpeed, preservePitch, playingTrack?.id])
+
+  function applyDspPreset(p: DspPreset) {
+    setDspPreset(p)
+    if (p === 'normal') {
+      setBassGain(0)
+      setTrebleGain(0)
+      setPlaybackSpeed(1.0)
+      setPreservePitch(false)
+    } else if (p === 'phonk') {
+      setBassGain(11)
+      setTrebleGain(3)
+      setPlaybackSpeed(1.0)
+      setPreservePitch(false)
+    } else if (p === 'slowed') {
+      setBassGain(7)
+      setTrebleGain(-2)
+      setPlaybackSpeed(0.86)
+      setPreservePitch(false) // false gives authentic analog vinyl tape pitch drop!
+    } else if (p === 'nightcore') {
+      setBassGain(3)
+      setTrebleGain(4)
+      setPlaybackSpeed(1.18)
+      setPreservePitch(false)
+    } else if (p === 'vocal') {
+      setBassGain(-3)
+      setTrebleGain(6)
+      setPlaybackSpeed(1.0)
+      setPreservePitch(true)
+    }
+  }
+
+  useEffect(() => {
+    localStorage.setItem(LS_LIKES, JSON.stringify(likedIds))
+  }, [likedIds])
+
+  useEffect(() => {
+    localStorage.setItem(LS_LIKED_TRACKS, JSON.stringify(likedTracks))
+  }, [likedTracks])
+
+  useEffect(() => {
+    localStorage.setItem(
+      LS_PREFS,
+      JSON.stringify({
+        themeId,
+        volume,
+        autoColor,
+        videoMode,
+        shuffle,
+        repeatMode,
+        autoRadio,
+        bassGain,
+        trebleGain,
+        playbackSpeed,
+        beatReactiveGlow,
+        artBounceEnabled,
+        embersEnabled,
+        lyricFocus,
+        idleHide,
+        closeToTray,
+        notifyOn,
+        discordOn,
+        discordId,
+        ghRepo,
+      })
+    )
+  }, [
+    themeId,
+    volume,
+    autoColor,
+    videoMode,
+    shuffle,
+    repeatMode,
+    autoRadio,
+    bassGain,
+    trebleGain,
+    playbackSpeed,
+    beatReactiveGlow,
+    artBounceEnabled,
+    embersEnabled,
+    lyricFocus,
+    idleHide,
+    closeToTray,
+    notifyOn,
+    discordOn,
+    discordId,
+    ghRepo,
+  ])
+
+  useEffect(() => {
+    localStorage.setItem(LS_RECENTS, JSON.stringify(recentSearches))
+  }, [recentSearches])
+
+  // Remember what was playing so the next launch can pick up where you left off
+  const resumeStateRef = useRef({ playingTrack, started, results })
+  resumeStateRef.current = { playingTrack, started, results }
+  const saveResume = useCallback(() => {
+    const { playingTrack: pt, started: st, results: rs } = resumeStateRef.current
+    const a = audioRef.current
+    if (!st || !pt || !a || (pt.src || '').startsWith('blob:')) return
+    const idx = rs.findIndex((r) => r.id === pt.id)
+    const start = Math.max(0, (idx === -1 ? 0 : idx) - 10)
+    const safe = rs.slice(start, start + 80).filter((r) => !(r.src || '').startsWith('blob:'))
+    const list = safe.some((r) => r.id === pt.id) ? safe : [pt, ...safe]
+    const focus = Math.max(0, list.findIndex((r) => r.id === pt.id))
+    try {
+      localStorage.setItem(
+        LS_RESUME,
+        JSON.stringify({ track: pt, results: list, focusIdx: focus, time: a.currentTime })
+      )
+    } catch {}
+  }, [])
+
+  useEffect(() => {
+    const id = window.setInterval(saveResume, 4000)
+    window.addEventListener('beforeunload', saveResume)
+    return () => {
+      window.clearInterval(id)
+      window.removeEventListener('beforeunload', saveResume)
+    }
+  }, [saveResume])
+
+  // Local music library: load what was scanned before and follow scan progress
+  useEffect(() => {
+    const api = window.sonix
+    if (!api) return
+    api
+      .getLibrary()
+      .then((l) => {
+        setLibRoots(l.roots)
+        setLibTracks(l.tracks)
+      })
+      .catch(() => {})
+    return api.onLibraryProgress((d) => setLibScan(d))
+  }, [])
+
+  // Ctrl+L opens the library, Esc closes it
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'l' && window.sonix) {
+        e.preventDefault()
+        setLibOpen((o) => !o)
+      } else if (e.key === 'Escape') {
+        setLibOpen(false)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  // Idle cinema mode: hide the controls after a while without mouse or keyboard activity
+  useEffect(() => {
+    const modalOpen = fxOpen || settingsOpen || searchModalOpen || libOpen
+    if (!idleHide || !playing || modalOpen) {
+      setIdle(false)
+      return
+    }
+    const IDLE_MS = 15000
+    let timer = window.setTimeout(() => setIdle(true), IDLE_MS)
+    const wake = () => {
+      setIdle(false)
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => setIdle(true), IDLE_MS)
+    }
+    const evs = ['mousemove', 'mousedown', 'keydown', 'wheel', 'touchstart']
+    evs.forEach((ev) => window.addEventListener(ev, wake, { passive: true }))
+    return () => {
+      window.clearTimeout(timer)
+      evs.forEach((ev) => window.removeEventListener(ev, wake))
+    }
+  }, [idleHide, playing, fxOpen, settingsOpen, searchModalOpen, libOpen])
+
+  // Tray + notification preferences, and tray menu commands (play / next / previous)
+  useEffect(() => {
+    window.sonix?.setExtrasOptions({ closeToTray, notify: notifyOn })
+  }, [closeToTray, notifyOn])
+
+  useEffect(() => {
+    const api = window.sonix
+    if (!api) return
+    return api.onMediaCommand((c) => mediaCmdRef.current(c))
+  }, [])
+
+  // Song changed: update the tray tooltip and (when the window is hidden or unfocused) show a pop-up
+  useEffect(() => {
+    const t = playingTrack
+    if (!t) return
+    window.sonix?.trackChanged({
+      title: t.title,
+      artist: t.artist,
+      art: /^https?:/i.test(t.art) ? t.art : '',
+    })
+  }, [playingTrack?.id])
+
+  // Discord "Listening to" status
+  useEffect(() => {
+    window.sonix?.discordConnect(discordOn ? discordId.trim() : '')
+  }, [discordOn, discordId])
+
+  useEffect(() => {
+    const api = window.sonix
+    if (!api || !discordOn || !discordId.trim()) return
+    const t = playingTrack
+    if (!t) {
+      api.discordActivity(null)
+      return
+    }
+    const timer = window.setTimeout(() => {
+      const a = audioRef.current
+      api.discordActivity({
+        title: t.title,
+        artist: t.artist,
+        album: t.album,
+        art: /^https?:/i.test(t.art) ? t.art : '',
+        playing,
+        position: a ? a.currentTime : 0,
+        duration: a && isFinite(a.duration) && a.duration > 0 ? a.duration : t.dur || 0,
+      })
+    }, 1200)
+    return () => window.clearTimeout(timer)
+  }, [playingTrack?.id, playing, discordOn, discordId])
+
+  // Ctrl+Shift+S saves the current lyric as an image
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 's') {
+        e.preventDefault()
+        exportCardRef.current()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  useEffect(() => {
+    if (!savedResume) return
+    const m = Math.floor(savedResume.time / 60)
+    const sec = Math.floor(savedResume.time % 60)
+    showToast(
+      `Ready to resume "${savedResume.track.title}"` +
+        (savedResume.time > 3 ? ` at ${m}:${String(sec).padStart(2, '0')}` : '') +
+        ', press play'
+    )
+  }, [])
+
+  useEffect(() => {
+    if (sleepRemaining === null) return
+    if (sleepRemaining <= 0) {
+      if (audioRef.current) {
+        audioRef.current.pause()
+        audioRef.current.volume = muted ? 0 : volume
+      }
+      setSleepRemaining(null)
+      return
+    }
+    if (sleepRemaining <= 10 && audioRef.current && !muted) {
+      audioRef.current.volume = Math.max(0, volume * (sleepRemaining / 10))
+    }
+    const t = setTimeout(() => {
+      setSleepRemaining((s) => (s !== null ? s - 1 : null))
+    }, 1000)
+    return () => clearTimeout(t)
+  }, [sleepRemaining, volume, muted])
+
+  const baseTheme = THEMES[themeId]
+  const activeAccent = autoColor && dynColors ? dynColors.accent : baseTheme.accent
+  const activeText = autoColor && dynColors ? dynColors.text : baseTheme.text
+  const activeFg = autoColor && dynColors ? dynColors.fg : baseTheme.fg
+
+  const lines = lyricVersions[lyricVerIdx] || []
+  const displayTrack = playingTrack ?? results[focusIdx]
+  const totalDur = duration > 0 ? duration : displayTrack?.dur || 200
+  const progress = Math.min(1, Math.max(0, time / Math.max(1, totalDur)))
+  const effectiveVol = muted ? 0 : volume
+  const isSidebarShown = themeId !== 4 && themeId !== 9 && sidebarVisible
+  const sbClass = isSidebarShown ? '' : ' no-sidebar'
+
+  useEffect(() => {
+    const timer = setInterval(() => setNowDate(new Date()), 10000)
+    return () => clearInterval(timer)
+  }, [])
+
+  // Live Autocomplete Suggestions
+  useEffect(() => {
+    const trimmed = query.trim()
+    if (trimmed.length < 2) {
+      setSuggestions([])
+      return
+    }
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(`http://127.0.0.1:45678/suggest?q=${enc(trimmed)}`)
+        const list = await res.json()
+        const mapped: Track[] = (Array.isArray(list) ? list.slice(0, 7) : []).map(mapRawToTrack)
+        setSuggestions(mapped)
+      } catch {
+        setSuggestions([])
+      }
+    }, 150)
+    return () => clearTimeout(timer)
+  }, [query])
+
+  // Keyboard shortcuts
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA') {
+        if (e.key === 'Escape') {
+          setSearchModalOpen(false)
+          setSuggestions([])
+        }
+        return
+      }
+      if (e.code === 'Space') {
+        e.preventDefault()
+        togglePlay()
+      } else if (e.key === '/' || (e.ctrlKey && e.key.toLowerCase() === 'f')) {
+        e.preventDefault()
+        setSearchModalOpen((o) => !o)
+      } else if (e.key.toLowerCase() === 'l') {
+        setLyricsMode((o) => !o)
+      } else if (e.key >= '1' && e.key <= '9') {
+        setThemeId(Number(e.key) as ThemeId)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+
+  // Background Audio Energy / Beat Analyzer (Decoupled from native <audio> to guarantee 100% clean sound)
+  useEffect(() => {
+    beatMapRef.current = null
+    const trackSrc = playingTrack?.src
+    if (!trackSrc) return
+
+    let cancelled = false
+    fetch(trackSrc)
+      .then((res) => {
+        if (!res.ok) throw new Error('Fetch stream failed')
+        return res.arrayBuffer()
+      })
+      .then(async (buf) => {
+        if (cancelled) return
+        const AudioCtx = window.AudioContext || (window as any).webkitAudioContext
+        if (!AudioCtx) return
+        const tempCtx = new AudioCtx()
+        try {
+          const decoded = await tempCtx.decodeAudioData(buf)
+          if (cancelled) return
+          const sampleRate = decoded.sampleRate
+          const channel = decoded.getChannelData(0)
+          const stepSec = 0.05 // 50ms window (~20 windows/sec)
+          const hop = Math.floor(sampleRate * stepSec)
+          const numHops = Math.floor(channel.length / hop)
+          const energies = new Float32Array(numHops)
+
+          for (let h = 0; h < numHops; h++) {
+            let sum = 0
+            const offset = h * hop
+            for (let i = 0; i < hop; i += 4) {
+              const s = channel[offset + i]
+              sum += s * s
+            }
+            energies[h] = Math.sqrt(sum / (hop / 4))
+          }
+
+          const onsets = new Float32Array(numHops)
+          let avg = 0
+          for (let h = 1; h < numHops - 1; h++) {
+            avg = avg * 0.95 + energies[h] * 0.05
+            const diff = energies[h] - energies[h - 1]
+            if (diff > 0.015 && energies[h] > avg * 1.25) {
+              onsets[h] = Math.min(1, (energies[h] / (avg || 0.01)) * 0.6)
+            }
+          }
+          beatMapRef.current = { onsets, stepSec }
+        } finally {
+          tempCtx.close().catch(() => {})
+        }
+      })
+      .catch(() => {
+        // Fallback to snappy rhythmic kick model
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [playingTrack?.id, playingTrack?.src])
+
+  // Main 60fps Loop: Updates Song Time + Authentic Beat-Synced Spectrum Bars & Bass Thump
+  useEffect(() => {
+    let id = 0
+
+    const tick = () => {
+      const a = audioRef.current
+      if (a) {
+        setTime(a.currentTime)
+        if (a.duration && Number.isFinite(a.duration)) {
+          setDuration((p) => (p === a.duration ? p : a.duration))
+        }
+      }
+
+      if (playing && a) {
+        const curTime = a.currentTime
+        const boost = Math.max(0, bassGain) / 12 // 0 to 1 scaling based on bassGain
+
+        let kick = 0
+        if (beatMapRef.current) {
+          const { onsets, stepSec } = beatMapRef.current
+          const hopIdx = Math.floor(curTime / stepSec)
+          if (hopIdx >= 0 && hopIdx < onsets.length) {
+            kick = onsets[hopIdx] || 0
+          }
+        } else {
+          // Snappy rhythmic kick model (128 BPM = 0.46875s per beat)
+          const beatPhase = (curTime % 0.46875) / 0.46875
+          if (beatPhase < 0.12) {
+            kick = Math.pow(1 - beatPhase / 0.12, 2.5) * (0.8 + boost * 0.4)
+          }
+        }
+
+        // Instant kick attack, snappy exponential release (~85ms decay)
+        if (kick > pulseRef.current) {
+          pulseRef.current = Math.min(1, kick)
+        } else {
+          pulseRef.current = Math.max(0, pulseRef.current * 0.88 - 0.005)
+        }
+
+        const currentPulse = pulseRef.current
+
+        // Generate 28 spectrum bars with wave + kick dynamics
+        const bars: number[] = []
+        for (let i = 0; i < 28; i++) {
+          const freqOffset = i * 0.28
+          const wave = Math.sin(curTime * 12 + freqOffset) * 0.25 + 0.5
+          const dynamicHeight = Math.round(
+            (wave * 0.45 + (i < 10 ? currentPulse * 0.75 * (1 + boost) : currentPulse * 0.25)) * 48
+          )
+          bars.push(Math.max(6, Math.min(52, dynamicHeight)))
+        }
+        setFreqBars(bars)
+        setBassPulse(currentPulse)
+      } else {
+        pulseRef.current = 0
+        setBassPulse(0)
+        setFreqBars(IDLE_BARS)
+      }
+
+      id = requestAnimationFrame(tick)
+    }
+    id = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(id)
+  }, [playing, bassGain])
+
+  useEffect(() => {
+    const initialQuery = recentSearches[0] || 'Kordhell Murder In My Mind'
+    setQuery(initialQuery)
+    runSearch(initialQuery, true)
+  }, [])
+
+  useEffect(() => {
+    if (displayTrack?.art) {
+      extractCoverColor(displayTrack.art).then((c) => {
+        if (c) setDynColors(c)
+      })
+    }
+  }, [displayTrack?.art])
+
+  useEffect(() => {
+    const id = playingTrack?.id
+    const saved = id ? loadSyncOffsets()[id] : undefined
+    setOffset(typeof saved === 'number' ? saved : 0)
+    if (typeof saved === 'number' && saved !== 0) {
+      showToast(`Lyric sync restored (${saved > 0 ? '+' : ''}${saved}s)`)
+    }
+    setVidFailed(false)
+  }, [playingTrack?.id])
+
+  // Save the lyric offset for this song whenever you nudge it
+  useEffect(() => {
+    const id = playingTrack?.id
+    if (!id) return
+    const map = loadSyncOffsets()
+    delete map[id]
+    if (offset !== 0) map[id] = offset
+    const keys = Object.keys(map)
+    if (keys.length > 500) for (const k of keys.slice(0, keys.length - 500)) delete map[k]
+    try {
+      localStorage.setItem(LS_SYNC, JSON.stringify(map))
+    } catch {}
+  }, [offset])
+
+  // ── Media Session API ──
+  useEffect(() => {
+    if (!('mediaSession' in navigator)) return
+    const ms = navigator.mediaSession
+    ms.setActionHandler('play', () => { audioRef.current?.play() })
+    ms.setActionHandler('pause', () => { audioRef.current?.pause() })
+    ms.setActionHandler('previoustrack', () => playPrev())
+    ms.setActionHandler('nexttrack', () => playNext())
+    ms.setActionHandler('stop', () => { audioRef.current?.pause() })
+  }, [])
+
+  useEffect(() => {
+    if (!('mediaSession' in navigator) || !playingTrack) return
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: playingTrack.title,
+      artist: playingTrack.artist,
+      album: playingTrack.album || '',
+      artwork: playingTrack.art ? [{ src: playingTrack.art, sizes: '512x512', type: 'image/jpeg' }] : [],
+    })
+  }, [playingTrack?.id])
+
+  useEffect(() => {
+    if ('mediaSession' in navigator) {
+      navigator.mediaSession.playbackState = playing ? 'playing' : 'paused'
+    }
+  }, [playing])
+
+  useEffect(() => {
+    let cancelled = false
+    setLyricVersions([])
+    setLyricVerIdx(0)
+    if (playingTrack) {
+      setLoadingLyrics(true)
+      getLyricsVersions(playingTrack).then((vers) => {
+        if (!cancelled) {
+          setLyricVersions(vers)
+          setLoadingLyrics(false)
+        }
+      })
+    }
+    return () => {
+      cancelled = true
+    }
+  }, [playingTrack?.id])
+
+  async function runSearch(q: string, isInitial = false) {
+    const trimmed = q.trim()
+    if (!trimmed) return
+    setSuggestions([])
+    setSearchFocused(false)
+    setSidebarTab('queue')
+    setMsg('Searching YouTube Music…')
+
+    setRecentSearches((prev) => [trimmed, ...prev.filter((item) => item.toLowerCase() !== trimmed.toLowerCase())].slice(0, 8))
+
+    try {
+      const list = await searchCatalog(trimmed)
+      setResults(list)
+      setFocusIdx(0)
+      if (!isInitial) {
+        setLyricsMode(false)
+        setSearchModalOpen(false)
+      }
+      if (isInitial && list[0]) {
+        setPlayingTrack(list[0])
+      }
+      setMsg(list.length ? '' : 'No songs found.')
+    } catch {
+      setMsg('Search failed — check connection.')
+    }
+  }
+
+  function playTrack(t: Track, idx?: number) {
+    const a = audioRef.current
+    if (!a || !t) return
+    ensureWebAudioGraph()
+    if (audioCtxRef.current?.state === 'suspended') {
+      audioCtxRef.current.resume()
+    }
+    setSuggestions([])
+    const targetIdx = typeof idx === 'number' ? idx : results.findIndex((r) => r.id === t.id)
+    if (targetIdx !== -1) setFocusIdx(targetIdx)
+    setPlayingTrack(t)
+    setStarted(true)
+    setLoadingAudio(true)
+    setMsg('Loading full stream…')
+    a.src = t.src
+    a.volume = muted ? 0 : volume
+    a.playbackRate = playbackSpeed
+    const rs = resumeAtRef.current
+    resumeAtRef.current = null
+    if (rs && rs.id === t.id && rs.time > 3) {
+      const seekOnce = () => {
+        a.removeEventListener('loadedmetadata', seekOnce)
+        if (!a.duration || rs.time < a.duration - 3) {
+          try {
+            a.currentTime = rs.time
+          } catch {}
+        }
+      }
+      a.addEventListener('loadedmetadata', seekOnce)
+    }
+    a.play()
+      .then(() => {
+        setLoadingAudio(false)
+        setMsg('')
+      })
+      .catch(() => {
+        setLoadingAudio(false)
+        setMsg('Could not play stream.')
+      })
+  }
+
+  // Fetch Endless Auto-Radio Tracks for current song
+  async function fetchRadioMixForCurrent(autoPlayFirst = false) {
+    const seed = playingTrack ?? results[focusIdx]
+    if (!seed) return
+    showToast(`📻 Building Endless Radio Mix for "${seed.title}"…`)
+    try {
+      const param = seed.videoId
+        ? `id=${enc(seed.videoId)}`
+        : `q=${enc(`${seed.artist} ${seed.title}`)}`
+      const res = await fetch(`http://127.0.0.1:45678/radio?${param}`)
+      const list = await res.json()
+      if (Array.isArray(list) && list.length > 0) {
+        const mapped = list.map(mapRawToTrack)
+        setResults((prev) => {
+          const seen = new Set(prev.map((x) => x.id))
+          const fresh = mapped.filter((x) => !seen.has(x.id))
+          return [...prev, ...fresh]
+        })
+        showToast(`📻 Added ${mapped.length} radio tracks to your queue!`)
+        if (autoPlayFirst && mapped[0]) {
+          playTrack(mapped[0])
+        }
+      } else {
+        showToast('Could not find radio mix for this track.')
+      }
+    } catch {
+      showToast('Radio mix request failed.')
+    }
+  }
+
+  // 1-Click Offline Track Download to the offline library
+  async function downloadCurrentTrack() {
+    const target = displayTrack
+    if (!target || downloadingTrack) return
+    setDownloadingTrack(true)
+    showToast(`⬇ Saving "${target.title}" to offline library…`)
+    try {
+      const qParam = `${target.artist} - ${target.title}`
+      const res = await fetch(
+        `http://127.0.0.1:45678/download?q=${enc(qParam)}&id=${enc(target.videoId || '')}&title=${enc(qParam)}`
+      )
+      const data = await res.json()
+      if (data.ok) {
+        setDownloadsFolder(data.folder)
+        showToast(`✅ Saved "${data.file}" to Offline Library!`)
+      } else {
+        showToast(`⚠️ Download failed: ${data.error || 'Unknown error'}`)
+      }
+    } catch {
+      showToast('⚠️ Download failed — check local server.')
+    } finally {
+      setDownloadingTrack(false)
+    }
+  }
+
+  // Handle Local File Drag-and-Drop or File Picker (.mp3/.wav/.m4a, .mp4/.webm, .jpg/.png)
+  function handleLocalFiles(files: FileList | null) {
+    if (!files || !files.length) return
+    const newTracks: Track[] = []
+
+    Array.from(files).forEach((file) => {
+      const objUrl = URL.createObjectURL(file)
+      if (file.type.startsWith('video/') || /\.(mp4|webm|mkv)$/i.test(file.name)) {
+        setCustomVideoUrl(objUrl)
+        setVideoMode(true)
+        setVidFailed(false)
+        showToast(`🎬 Loaded custom video loop: ${file.name}`)
+      } else if (file.type.startsWith('image/') || /\.(png|jpe?g|webp|gif)$/i.test(file.name)) {
+        if (playingTrack) {
+          setPlayingTrack({ ...playingTrack, art: objUrl })
+        }
+        showToast(`🖼️ Loaded custom cover art: ${file.name}`)
+      } else if (file.type.startsWith('audio/') || /\.(mp3|wav|m4a|ogg|flac)$/i.test(file.name)) {
+        const cleanName = file.name.replace(/\.[^/.]+$/, '')
+        const parts = cleanName.includes(' - ') ? cleanName.split(' - ') : ['Local Studio', cleanName]
+        const t: Track = {
+          id: `local-${Date.now()}-${Math.random()}`,
+          title: parts.slice(1).join(' - ').trim() || cleanName,
+          artist: parts[0].trim() || 'Local Artist',
+          album: 'Local Studio',
+          art: displayTrack?.art || 'https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?w=600&q=80',
+          src: objUrl,
+          vidSrc: customVideoUrl || displayTrack?.vidSrc || '',
+          dur: 200,
+        }
+        newTracks.push(t)
+      }
+    })
+
+    if (newTracks.length > 0) {
+      setResults((prev) => [...newTracks, ...prev])
+      setFocusIdx(0)
+      playTrack(newTracks[0], 0)
+      showToast(`🎵 Playing local track: ${newTracks[0].title}`)
+    }
+  }
+
+  // Check GitHub Releases API for Future Updates
+  async function checkForGitHubUpdates() {
+    setUpdateStatus('checking')
+    try {
+      const res = await fetch(`https://api.github.com/repos/${ghRepo.trim()}/releases/latest`)
+      if (!res.ok) {
+        // If repo has no releases yet, treat current v1.0.0 as up to date
+        if (res.status === 404) {
+          setUpdateStatus('latest')
+          return
+        }
+        throw new Error('GitHub API error')
+      }
+      const data = await res.json()
+      const latestTag = String(data.tag_name || 'v1.0.0').replace(/^v/i, '')
+      const exeAsset = (data.assets || []).find((a: any) =>
+        /\.(exe|msi|zip)$/i.test(a.name || '')
+      )
+      setLatestRelease({
+        tag: data.tag_name || `v${latestTag}`,
+        notes: data.body || 'Bug fixes and performance improvements.',
+        url: data.html_url || `https://github.com/${ghRepo}/releases`,
+        exeUrl: exeAsset?.browser_download_url,
+      })
+
+      if (latestTag !== APP_VERSION) {
+        setUpdateStatus('available')
+      } else {
+        setUpdateStatus('latest')
+      }
+    } catch {
+      setUpdateStatus('error')
+    }
+  }
+
+  function sendWindowCmd(action: string, extraUrl?: string) {
+    fetch(
+      `http://127.0.0.1:45678/window?action=${enc(action)}${extraUrl ? `&url=${enc(extraUrl)}` : ''}`
+    ).catch(() => {})
+  }
+
+  function togglePlay() {
+    const a = audioRef.current
+    if (!a) return
+    ensureWebAudioGraph()
+    if (audioCtxRef.current?.state === 'suspended') {
+      audioCtxRef.current.resume()
+    }
+    const target = playingTrack ?? results[focusIdx]
+    if (!started && target) {
+      return playTrack(target, focusIdx)
+    }
+    a.paused ? a.play() : a.pause()
+  }
+
+  function playPrev() {
+    const list = activeSidebarList.length ? activeSidebarList : results
+    if (!list.length) return
+    const curIdx = playingTrack ? list.findIndex((r) => r.id === playingTrack.id) : focusIdx
+    if (shuffle && list.length > 1) {
+      let randIdx = curIdx
+      while (randIdx === curIdx) {
+        randIdx = Math.floor(Math.random() * list.length)
+      }
+      playTrack(list[randIdx], randIdx)
+      return
+    }
+    const nextIdx = curIdx > 0 ? curIdx - 1 : list.length - 1
+    playTrack(list[nextIdx], nextIdx)
+  }
+
+  async function playNext(autoAdvance = false) {
+    const list = activeSidebarList.length ? activeSidebarList : results
+    if (!list.length) return
+    if (autoAdvance && repeatMode === 'one' && playingTrack) {
+      const a = audioRef.current
+      if (a) {
+        a.currentTime = 0
+        a.play()
+        return
+      }
+    }
+    const curIdx = playingTrack ? list.findIndex((r) => r.id === playingTrack.id) : focusIdx
+    if (shuffle && list.length > 1) {
+      let randIdx = curIdx
+      while (randIdx === curIdx) {
+        randIdx = Math.floor(Math.random() * list.length)
+      }
+      playTrack(list[randIdx], randIdx)
+      return
+    }
+
+    // If at the end of the queue and Endless Auto-Radio is ON, fetch & play matching radio mix!
+    if (curIdx >= list.length - 1) {
+      if (autoAdvance && autoRadio && !playingTrack?.id.startsWith('lib:')) {
+        await fetchRadioMixForCurrent(true)
+        return
+      }
+      if (autoAdvance && repeatMode === 'off') {
+        setPlaying(false)
+        return
+      }
+    }
+
+    const nextIdx = curIdx + 1 < list.length ? curIdx + 1 : 0
+    playTrack(list[nextIdx], nextIdx)
+  }
+
+  function cycleRepeatMode() {
+    setRepeatMode((prev) => (prev === 'off' ? 'all' : prev === 'all' ? 'one' : 'off'))
+  }
+
+  function cycleSleepTimer() {
+    setSleepRemaining((prev) => {
+      if (prev === null) return 15 * 60
+      if (prev > 30 * 60) return null
+      if (prev > 15 * 60) return 60 * 60
+      return 30 * 60
+    })
+  }
+
+  function seekTo(ratio: number) {
+    const a = audioRef.current
+    if (!a || !totalDur) return
+    a.currentTime = Math.max(0, Math.min(totalDur, ratio * totalDur))
+    setTime(a.currentTime)
+  }
+
+  function changeVolume(newVol: number) {
+    const v = Math.max(0, Math.min(1, newVol))
+    setVolume(v)
+    setMuted(v === 0)
+    if (audioRef.current) audioRef.current.volume = v
+  }
+
+  function toggleMute() {
+    const nextMute = !muted
+    setMuted(nextMute)
+    if (audioRef.current) audioRef.current.volume = nextMute ? 0 : volume
+  }
+
+  function toggleLike(t?: Track | null) {
+    if (!t) return
+    const isNowLiked = !likedIds[t.id]
+    setLikedIds((prev) => ({ ...prev, [t.id]: isNowLiked }))
+    setLikedTracks((prev) => {
+      if (isNowLiked) {
+        return [t, ...prev.filter((item) => item.id !== t.id)]
+      } else {
+        return prev.filter((item) => item.id !== t.id)
+      }
+    })
+  }
+
+  function cycleOtherLyrics() {
+    if (lyricVersions.length > 1) {
+      setLyricVerIdx((i) => (i + 1) % lyricVersions.length)
+    } else {
+      setOffset((o) => Number((o + 0.5).toFixed(1)))
+    }
+  }
+
+  function handleStageWheel(e: React.WheelEvent) {
+    if (!results.length) return
+    if ((e.target as HTMLElement)?.closest('.tilted-sidebar')) return
+    if ((e.target as HTMLElement)?.closest('.sug-dropdown')) return
+    if ((e.target as HTMLElement)?.closest('.bento-queue-list')) return
+    if ((e.target as HTMLElement)?.closest('.studio-modal-card')) return
+    if (e.deltaY > 12) {
+      setFocusIdx((i) => Math.min(results.length - 1, i + 1))
+    } else if (e.deltaY < -12) {
+      setFocusIdx((i) => Math.max(0, i - 1))
+    }
+  }
+
+  async function libRun(task: () => Promise<LibState>) {
+    setLibScan({ done: 0, total: 0 })
+    try {
+      const l = await task()
+      setLibRoots(l.roots)
+      setLibTracks(l.tracks)
+    } catch {
+      showToast('⚠️ Library action failed')
+    } finally {
+      setLibScan(null)
+    }
+  }
+  function libAddFolder() {
+    const api = window.sonix
+    if (api) libRun(() => api.pickLibraryFolder())
+  }
+  function libRescan() {
+    const api = window.sonix
+    if (api) libRun(() => api.scanLibrary())
+  }
+  function libRemoveFolder(p: string) {
+    const api = window.sonix
+    if (api) libRun(() => api.removeLibraryFolder(p))
+  }
+  function libPlay(list: LibTrack[], index: number, shuffled = false) {
+    if (!list.length) return
+    let queue: Track[]
+    let startIdx = 0
+    if (shuffled) {
+      const arr = list.slice()
+      for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1))
+        ;[arr[i], arr[j]] = [arr[j], arr[i]]
+      }
+      queue = arr.slice(0, 200).map(libToTrack)
+    } else {
+      const start = Math.max(0, index - 20)
+      queue = list.slice(start, start + 200).map(libToTrack)
+      startIdx = index - start
+    }
+    setSidebarTab('queue')
+    setResults(queue)
+    setFocusIdx(startIdx)
+    setLibOpen(false)
+    playTrack(queue[startIdx], startIdx)
+  }
+  libPlayRef.current = libPlay
+
+  async function exportLyricCard() {
+    const t = playingTrack ?? displayTrack
+    const text = activeLine >= 0 ? lines[activeLine]?.text : ''
+    if (!t || !text) {
+      showToast('Play a song with synced lyrics first, then try again')
+      return
+    }
+    const stage = document.querySelector('.stage')
+    const accent = (stage ? getComputedStyle(stage).getPropertyValue('--accent') : '').trim() || '#ff8c28'
+    showToast('Creating lyric card…')
+    try {
+      const blob = await renderLyricCard({
+        text,
+        title: t.title,
+        artist: t.artist,
+        accent,
+        covers: [getArtworkUrl(t), t.art],
+      })
+      const stamp = new Date().toTimeString().slice(0, 8).replace(/:/g, '-')
+      const name = `${t.artist} - ${t.title} ${stamp}.png`
+      let saved = false
+      if (window.sonix) {
+        await window.sonix.saveLyricCard(new Uint8Array(await blob.arrayBuffer()), name)
+        saved = true
+      } else {
+        const a = document.createElement('a')
+        a.href = URL.createObjectURL(blob)
+        a.download = name
+        a.click()
+      }
+      let copied = false
+      try {
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
+        copied = true
+      } catch {}
+      showToast(
+        `🖼️ Lyric card ${saved ? 'saved to Pictures\\SoniX Lyric Cards' : 'downloaded'}${copied ? ' and copied' : ''}`
+      )
+    } catch {
+      showToast('⚠️ Could not create the lyric card')
+    }
+  }
+  exportCardRef.current = exportLyricCard
+  mediaCmdRef.current = (c) => {
+    if (c === 'toggle') togglePlay()
+    else if (c === 'next') playNext()
+    else playPrev()
+  }
+
+  const lt = time + offset
+  seekLineRef.current = (t: number) => {
+    const a = audioRef.current
+    if (!a) return
+    a.currentTime = Math.max(0, t - offset)
+    setTime(a.currentTime)
+  }
+  let activeLine = -1
+  for (let i = 0; i < lines.length; i++) if (lines[i].t <= lt) activeLine = i
+  const nextLineTime = activeLine >= 0 && lines[activeLine + 1] ? lines[activeLine + 1].t : lt + 4
+  const prevLineText = activeLine > 0 && lines[activeLine - 1] ? lines[activeLine - 1].text : undefined
+
+  const dateStr = nowDate.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }).replace(',', '')
+  const wallClockStr = nowDate
+    .toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })
+    .replace(/\s?[AP]M/i, '')
+  const rawClock = showWallClock || !started ? wallClockStr : fmt(time)
+  const [clockLeft, clockRight] = rawClock.split(':')
+
+  const volAngleDeg = 142 + effectiveVol * 76
+  const volAngleRad = (volAngleDeg * Math.PI) / 180
+  const volKnobX = 180 + 162 * Math.cos(volAngleRad)
+  const volKnobY = 180 + 162 * Math.sin(volAngleRad)
+
+  const style = {
+    '--accent': activeAccent,
+    '--text': activeText,
+    '--accent-fg': activeFg,
+    '--beat': beatReactiveGlow ? bassPulse.toFixed(3) : '0',
+  } as React.CSSProperties
+
+  const renderSharedLyricsStage = () => (
+    <div className={'lyrics-stage' + sbClass}>
+      <AnimatePresence>
+        {!hideStageCard && (
+          <motion.div
+            className="stage-left-card"
+            initial={{ opacity: 0, x: -30, scale: 0.92 }}
+            animate={{ opacity: 1, x: 0, scale: 1 }}
+            exit={{ opacity: 0, x: -40, scale: 0.88 }}
+          >
+            <div className="stage-card-box" onClick={togglePlay}>
+              <img
+                key={displayTrack?.id || 'stage-card-art'}
+                src={getArtworkUrl(displayTrack)}
+                alt=""
+                onError={(e) => handleImageFallback(e, displayTrack)}
+              />
+              <div className="card-overlay">
+                <div className="co-eq">|||</div>
+                <div className="co-title">{displayTrack?.title}</div>
+                <div className="co-artist">{displayTrack?.artist}</div>
+              </div>
+            </div>
+            <button className="other-lyrics-btn" onClick={cycleOtherLyrics}>
+              🔍 Other lyrics {lyricVersions.length > 1 ? `(${lyricVerIdx + 1}/${lyricVersions.length})` : ''}
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <div className="stage-right-lyrics">
+        <button
+          className="lyric-style-btn"
+          onClick={() => setLyricFocus(!lyricFocus)}
+          title={lyricFocus ? 'Switch to single-phrase lyrics' : 'Switch to scrolling focus lyrics'}
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            {lyricFocus ? (
+              <>
+                <line x1="4" y1="12" x2="20" y2="12" />
+              </>
+            ) : (
+              <>
+                <line x1="4" y1="6" x2="20" y2="6" />
+                <line x1="4" y1="12" x2="20" y2="12" />
+                <line x1="4" y1="18" x2="14" y2="18" />
+              </>
+            )}
+          </svg>
+        </button>
+        <button
+          className="lyric-style-btn lyric-card-btn"
+          onClick={exportLyricCard}
+          title="Save this lyric as an image (Ctrl+Shift+S)"
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="3" y="4" width="18" height="16" rx="2.5" />
+            <circle cx="9" cy="10" r="1.6" />
+            <path d="M21 16l-5-5-8 8" />
+          </svg>
+        </button>
+        {lyricFocus && lines.length > 0 ? (
+          <FocusLyrics lines={lines} active={activeLine} seekRef={seekLineRef} />
+        ) : (
+          <>
+        <ChalkGlitchBackdrop activeLine={activeLine} prevText={prevLineText} />
+        <AnimatePresence mode="wait">
+          {activeLine >= 0 && lines[activeLine] ? (
+            <StageLyricPhrase
+              key={activeLine}
+              line={lines[activeLine]}
+              time={lt}
+              nextTime={nextLineTime}
+              themeId={themeId}
+            />
+          ) : (
+            <motion.div
+              key="wait"
+              className="ib-lyric-wait glitch-text"
+              data-text="WAITING FOR?"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+            >
+              {loadingAudio
+                ? 'LOADING STREAM…'
+                : loadingLyrics
+                ? 'WAITING FOR?…'
+                : lines.length
+                ? 'WAITING FOR?'
+                : 'NO SYNCED LYRICS FOUND'}
+            </motion.div>
+          )}
+        </AnimatePresence>
+          </>
+        )}
+      </div>
+    </div>
+  )
+
+  return (
+    <div
+      className={
+        `stage theme-${themeId}` +
+        (isDraggingOver ? ' drag-over' : '') +
+        (themeFx > 0 ? (themeFx % 2 ? ' tsw-a' : ' tsw-b') : '') +
+        (idle ? ' idle' : '')
+      }
+      style={style}
+      onWheel={handleStageWheel}
+      onDragOver={(e) => {
+        e.preventDefault()
+        setIsDraggingOver(true)
+      }}
+      onDragLeave={() => setIsDraggingOver(false)}
+      onDrop={(e) => {
+        e.preventDefault()
+        setIsDraggingOver(false)
+        handleLocalFiles(e.dataTransfer.files)
+      }}
+    >
+      {/* Hidden File Input for Local MP3 / Cover Art / Video Loop Selection */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        accept="audio/*,video/*,image/*"
+        style={{ display: 'none' }}
+        onChange={(e) => handleLocalFiles(e.target.files)}
+      />
+
+      {veilOn && <div key={themeFx} className="theme-veil" />}
+
+      {/* Sleek Frameless Drag Region & Window Controls Bar */}
+      <div className="frameless-drag-bar">
+        <div className="fd-brand">SoniX · v{APP_VERSION}</div>
+        <div className="fd-win-btns">
+          <button onClick={() => sendWindowCmd('mini')} title="Toggle Mini Always-on-Top PiP Mode">
+            📌
+          </button>
+          <button onClick={() => setSettingsOpen(true)} title="Settings & Updates">
+            ⚙️
+          </button>
+          <button onClick={() => sendWindowCmd('min')} title="Minimize">
+            —
+          </button>
+          <button onClick={() => sendWindowCmd('max')} title="Maximize / Restore">
+            □
+          </button>
+          <button className="close" onClick={() => sendWindowCmd('close')} title="Close">
+            ✕
+          </button>
+        </div>
+      </div>
+
+      {/* Toast Notification Banner */}
+      <AnimatePresence>
+        {toastMsg && (
+          <motion.div
+            className="studio-toast"
+            initial={{ opacity: 0, y: -20 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -20 }}
+          >
+            {toastMsg}
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Fullscreen Background Video (Custom Local Loop or Official YT Music Video) or Album Cover */}
+      {videoMode && (customVideoUrl || (displayTrack && !vidFailed)) ? (
+        <video
+          key={customVideoUrl || displayTrack?.id}
+          className="bgvid"
+          src={customVideoUrl || displayTrack?.vidSrc}
+          autoPlay
+          loop
+          muted
+          playsInline
+          onError={() => setVidFailed(true)}
+        />
+      ) : (
+        displayTrack?.art && <ArtBackground url={displayTrack.art} />
+      )}
+
+      <div className="shade" />
+      <div className="vignette" />
+      <div className="glow" />
+
+      {embersEnabled && (
+        <div className="embers-layer">
+          {EMBERS.map((em) => (
+            <span
+              key={em.id}
+              className="ember-dot"
+              style={{
+                left: em.left,
+                top: em.top,
+                width: em.size,
+                height: em.size,
+                animationDuration: `${em.dur}s`,
+                animationDelay: `${em.delay}s`,
+              }}
+            />
+          ))}
+        </div>
+      )}
+
+      <audio
+        ref={audioRef}
+        onPlay={() => {
+          setPlaying(true)
+          setLoadingAudio(false)
+        }}
+        onPause={() => setPlaying(false)}
+        onEnded={() => playNext(true)}
+      />
+
+      {/* Top Bar with All 9 Themes + Instant YouTube Music Search Dropdown */}
+      <div className="top-bar">
+        <div className="search-wrap">
+          <input
+            className="search-input"
+            placeholder="Search any song, phonk, artist, or lyrics (Press Enter)…"
+            value={query}
+            onFocus={() => setSearchFocused(true)}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && runSearch(query)}
+            onBlur={() => setTimeout(() => setSearchFocused(false), 220)}
+          />
+          <button className="hud-svg-btn search-go" onClick={() => runSearch(query)} title="Search (Enter)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="7" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg></button>
+
+          {searchFocused && !searchModalOpen && (
+            <div className="sug-dropdown">
+              {suggestions.length > 0 ? (
+                suggestions.map((s) => (
+                  <div
+                    key={s.id}
+                    className="sug-item"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      setQuery(`${s.artist} - ${s.title}`)
+                      setResults((prev) => [s, ...prev.filter((x) => x.id !== s.id)])
+                      setFocusIdx(0)
+                      playTrack(s, 0)
+                      setSearchFocused(false)
+                    }}
+                  >
+                    <img
+                      key={s.id}
+                      src={getArtworkUrl(s)}
+                      alt=""
+                      onError={(e) => handleImageFallback(e, s)}
+                    />
+                    <div className="sug-meta">
+                      <div className="sug-t">{s.title}</div>
+                      <div className="sug-a">{s.artist}</div>
+                    </div>
+                    <span className="sug-play">▶ Play</span>
+                  </div>
+                ))
+              ) : recentSearches.length > 0 ? (
+                <div className="recent-searches-box">
+                  <div className="recent-head">
+                    <span>🕒 RECENT SEARCHES</span>
+                    <button
+                      className="recent-clear-btn"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setRecentSearches([])
+                      }}
+                    >
+                      Clear
+                    </button>
+                  </div>
+                  {recentSearches.map((term, i) => (
+                    <div
+                      key={i}
+                      className="recent-search-item"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        setQuery(term)
+                        runSearch(term)
+                      }}
+                    >
+                      <span>🔍 {term}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          )}
+        </div>
+
+        <div className="top-actions">
+          <div className="top-select-wrap" title="Change theme layout">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></svg>
+            <select
+              className="top-select"
+              value={themeId}
+              onChange={(e) => setThemeId(Number(e.target.value) as ThemeId)}
+            >
+              {(Object.keys(THEMES) as unknown as ThemeId[]).map((k) => (
+                <option key={k} value={k}>
+                  {THEMES[k].name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <button
+            className={'hud-svg-btn top-btn' + (videoMode ? ' active' : '')}
+            onClick={() => {
+              setVidFailed(false)
+              setVideoMode(!videoMode)
+            }}
+            title={videoMode ? 'Video background (click for cover art)' : 'Cover-art background (click for video)'}
+          >
+            {videoMode ? (<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="2.5" y="4" width="19" height="16" rx="2.5" /><line x1="7" y1="4" x2="7" y2="20" /><line x1="17" y1="4" x2="17" y2="20" /><line x1="2.5" y1="9" x2="7" y2="9" /><line x1="2.5" y1="15" x2="7" y2="15" /><line x1="17" y1="9" x2="21.5" y2="9" /><line x1="17" y1="15" x2="21.5" y2="15" /></svg>) : (<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5" /><circle cx="9" cy="10" r="1.6" /><path d="M21 16l-5-5-8 8" /></svg>)}
+          </button>
+        </div>
+      </div>
+
+      {/* ================= DSP STUDIO MODAL (SLOWED + REVERB / PHONK BASS BOOST) ================= */}
+      <AnimatePresence>
+        {fxOpen && (
+          <motion.div
+            className="studio-modal-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setFxOpen(false)}
+          >
+            <motion.div
+              className="studio-modal-card"
+              initial={{ scale: 0.92, y: 20 }}
+              animate={{ scale: 1, y: 0 }}
+              exit={{ scale: 0.92, y: 20 }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="sm-header">
+                <div>
+                  <div className="sm-title">🎛️ Real-Time Audio DSP Studio</div>
+                  <div className="sm-sub">Live Web Audio 808 Sub-Bass, Slowed + Reverb & Speed Pitching</div>
+                </div>
+                <button className="top-pill" onClick={() => setFxOpen(false)}>✕</button>
+              </div>
+
+              <div className="dsp-presets-grid">
+                {(
+                  [
+                    { id: 'normal', label: '🎵 Normal Studio' },
+                    { id: 'phonk', label: '🔥 Phonk 808 (+11dB)' },
+                    { id: 'slowed', label: '🌊 Slowed + Reverb (0.86x)' },
+                    { id: 'nightcore', label: '⚡ Nightcore (1.18x)' },
+                    { id: 'vocal', label: '🎤 Crisp Vocal Boost' },
+                  ] as { id: DspPreset; label: string }[]
+                ).map((p) => (
+                  <button
+                    key={p.id}
+                    className={'top-pill' + (dspPreset === p.id ? ' active' : '')}
+                    onClick={() => applyDspPreset(p.id)}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="dsp-sliders">
+                <div className="dsp-row">
+                  <span>Sub-Bass Boost (110Hz)</span>
+                  <strong>{bassGain > 0 ? `+${bassGain}` : bassGain} dB</strong>
+                  <input
+                    type="range"
+                    min="-6"
+                    max="15"
+                    step="1"
+                    value={bassGain}
+                    onChange={(e) => setBassGain(Number(e.target.value))}
+                  />
+                </div>
+                <div className="dsp-row">
+                  <span>Treble Air / Presence</span>
+                  <strong>{trebleGain > 0 ? `+${trebleGain}` : trebleGain} dB</strong>
+                  <input
+                    type="range"
+                    min="-6"
+                    max="12"
+                    step="1"
+                    value={trebleGain}
+                    onChange={(e) => setTrebleGain(Number(e.target.value))}
+                  />
+                </div>
+                <div className="dsp-row">
+                  <span>Tape Speed / Pitch</span>
+                  <strong>{playbackSpeed.toFixed(2)}x</strong>
+                  <input
+                    type="range"
+                    min="0.70"
+                    max="1.35"
+                    step="0.02"
+                    value={playbackSpeed}
+                    onChange={(e) => setPlaybackSpeed(Number(e.target.value))}
+                  />
+                </div>
+                <label className="dsp-check">
+                  <input
+                    type="checkbox"
+                    checked={!preservePitch}
+                    onChange={(e) => setPreservePitch(!e.target.checked)}
+                  />
+                  <span>Analog Vinyl Pitch Shift (Drop pitch when slowed down)</span>
+                </label>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* ================= SETTINGS & GITHUB AUTO-UPDATER MODAL ================= */}
+      <AnimatePresence>
+        {settingsOpen && (
+          <motion.div
+            className="studio-modal-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setSettingsOpen(false)}
+          >
+            <motion.div
+              className="studio-modal-card settings-card"
+              initial={{ scale: 0.92, y: 20 }}
+              animate={{ scale: 1, y: 0 }}
+              exit={{ scale: 0.92, y: 20 }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="sm-header">
+                <div>
+                  <div className="sm-title">⚙️ SoniX Settings & Updater</div>
+                  <div className="sm-sub">Audio Engine, Offline Library & Software Updates</div>
+                </div>
+                <button className="top-pill" onClick={() => setSettingsOpen(false)}>✕</button>
+              </div>
+
+              <div className="settings-tabs">
+                <button
+                  className={'top-pill' + (settingsTab === 'general' ? ' active' : '')}
+                  onClick={() => setSettingsTab('general')}
+                >
+                  ✨ General & Visuals
+                </button>
+                <button
+                  className={'top-pill' + (settingsTab === 'storage' ? ' active' : '')}
+                  onClick={() => setSettingsTab('storage')}
+                >
+                  Storage & Offline
+                </button>
+                <button
+                  className={'top-pill' + (settingsTab === 'updates' ? ' active' : '')}
+                  onClick={() => {
+                    setSettingsTab('updates')
+                    if (updateStatus === 'idle') checkForGitHubUpdates()
+                  }}
+                >
+                  🚀 GitHub Updates
+                </button>
+              </div>
+
+              {settingsTab === 'general' && (
+                <div className="settings-body">
+                  <label className="set-toggle-row">
+                    <div>
+                      <div className="st-name">📻 Endless YouTube Music Auto-Radio</div>
+                      <div className="st-desc">Automatically queue matching songs when your current queue finishes</div>
+                    </div>
+                    <input type="checkbox" checked={autoRadio} onChange={(e) => setAutoRadio(e.target.checked)} />
+                  </label>
+
+                  <label className="set-toggle-row">
+                    <div>
+                      <div className="st-name">💓 Beat-Reactive Outer Border Glow</div>
+                      <div className="st-desc">Pulse the glowing screen border to the kick drum and bass</div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={beatReactiveGlow}
+                      onChange={(e) => setBeatReactiveGlow(e.target.checked)}
+                    />
+                  </label>
+
+                  <label className="set-toggle-row">
+                    <div>
+                      <div className="st-name">💥 Album Art Beat Bounce</div>
+                      <div className="st-desc">Tactile kick-drum scale bounce on cover art (100% beat-synced)</div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={artBounceEnabled}
+                      onChange={(e) => setArtBounceEnabled(e.target.checked)}
+                    />
+                  </label>
+
+                  <label className="set-toggle-row">
+                    <div>
+                      <div className="st-name">🎨 Dynamic Cover Art Colors</div>
+                      <div className="st-desc">Extract dominant color palette from the active song's cover</div>
+                    </div>
+                    <input type="checkbox" checked={autoColor} onChange={(e) => setAutoColor(e.target.checked)} />
+                  </label>
+
+                  <label className="set-toggle-row">
+                    <div>
+                      <div className="st-name">✨ Floating Border Ember Particles</div>
+                      <div className="st-desc">Show twinkling firefly embers along the screen edges</div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={embersEnabled}
+                      onChange={(e) => setEmbersEnabled(e.target.checked)}
+                    />
+                  </label>
+
+                  <label className="set-toggle-row">
+                    <div>
+                      <div className="st-name">🎤 Scrolling Focus Lyrics</div>
+                      <div className="st-desc">Show the whole song with the current line big and the rest faded (turn off for one phrase at a time)</div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={lyricFocus}
+                      onChange={(e) => setLyricFocus(e.target.checked)}
+                    />
+                  </label>
+
+                  <label className="set-toggle-row">
+                    <div>
+                      <div className="st-name">🎬 Auto-Hide Controls When Idle</div>
+                      <div className="st-desc">After 15 seconds without moving the mouse, fade out the buttons and lists so only the art, clock and lyrics remain</div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={idleHide}
+                      onChange={(e) => setIdleHide(e.target.checked)}
+                    />
+                  </label>
+
+                  {window.sonix && (
+                    <>
+                      <label className="set-toggle-row">
+                        <div>
+                          <div className="st-name">🔔 Song-Change Notifications</div>
+                          <div className="st-desc">Show a small pop-up with the new song when SoniX is minimized or in the tray</div>
+                        </div>
+                        <input type="checkbox" checked={notifyOn} onChange={(e) => setNotifyOn(e.target.checked)} />
+                      </label>
+
+                      <label className="set-toggle-row">
+                        <div>
+                          <div className="st-name">🗂️ Close Button Hides To Tray</div>
+                          <div className="st-desc">Music keeps playing from the tray icon (installed app only; quit from the tray menu)</div>
+                        </div>
+                        <input type="checkbox" checked={closeToTray} onChange={(e) => setCloseToTray(e.target.checked)} />
+                      </label>
+
+                      <label className="set-toggle-row">
+                        <div>
+                          <div className="st-name">🎮 Discord “Listening To” Status</div>
+                          <div className="st-desc">Show the current song on your Discord profile (the Discord desktop app must be open)</div>
+                        </div>
+                        <input type="checkbox" checked={discordOn} onChange={(e) => setDiscordOn(e.target.checked)} />
+                      </label>
+
+                      <div className="set-toggle-row set-discord-id">
+                        <div>
+                          <div className="st-name">Discord Application ID</div>
+                          <div className="st-desc">
+                            Create a free app named SoniX at discord.com/developers/applications and paste its Application ID here
+                          </div>
+                        </div>
+                        <input
+                          className="set-input"
+                          placeholder="e.g. 123456789012345678"
+                          value={discordId}
+                          onChange={(e) => setDiscordId(e.target.value.replace(/[^0-9]/g, ''))}
+                        />
+                      </div>
+                    </>
+                  )}
+
+                  <div className="set-actions-row">
+                    <button className="top-pill active" onClick={() => fileInputRef.current?.click()}>
+                      Load Custom Audio / Video Loop
+                    </button>
+                    {customVideoUrl && (
+                      <button
+                        className="top-pill"
+                        onClick={() => {
+                          setCustomVideoUrl(null)
+                          showToast('Restored official YouTube Music video background.')
+                        }}
+                      >
+                        Reset Custom Video Loop
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {settingsTab === 'storage' && (
+                <div className="settings-body">
+                  <div className="storage-box">
+                    <div className="st-name">Offline Audio Library Location</div>
+                    <code className="storage-path">{downloadsFolder}</code>
+                    <div className="set-actions-row" style={{ marginTop: 10 }}>
+                      <button className="top-pill active" onClick={() => sendWindowCmd('open-downloads')}>
+                        📂 Open Downloads Folder in Explorer
+                      </button>
+                      <button className="top-pill" onClick={downloadCurrentTrack}>
+                        ⬇ Download Current Song (.m4a)
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="storage-box">
+                    <div className="st-name">⚡ Stream & Search Cache</div>
+                    <div className="st-desc">
+                      Clear cached YouTube Music stream URLs if a song ever stops loading.
+                    </div>
+                    <button
+                      className="top-pill"
+                      style={{ marginTop: 8 }}
+                      onClick={() => {
+                        sendWindowCmd('clear-cache')
+                        showToast('🧹 Cleared stream and search cache!')
+                      }}
+                    >
+                      🧹 Clear Stream Cache
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {settingsTab === 'updates' && (
+                <div className="settings-body">
+                  <div className="storage-box">
+                    <div className="st-name">📦 Installed Version: v{APP_VERSION}</div>
+                    <div className="st-desc" style={{ marginBottom: 8 }}>
+                      GitHub Repository for Releases (Format: <code>username/repo</code>):
+                    </div>
+                    <div className="fsm-row">
+                      <input
+                        className="search-input"
+                        value={ghRepo}
+                        onChange={(e) => setGhRepo(e.target.value)}
+                        placeholder="e.g. JohnssNoww001/ibaila"
+                      />
+                      <button className="top-pill active" onClick={checkForGitHubUpdates}>
+                        🔄 Check for Updates
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="storage-box">
+                    {updateStatus === 'checking' && <div>🔍 Checking GitHub Releases for {ghRepo}…</div>}
+                    {updateStatus === 'latest' && (
+                      <div style={{ color: '#4ade80', fontWeight: 700 }}>
+                        ✅ You are running the latest version (v{APP_VERSION})!
+                      </div>
+                    )}
+                    {updateStatus === 'available' && latestRelease && (
+                      <div>
+                        <div style={{ color: 'var(--accent)', fontWeight: 800, fontSize: 15 }}>
+                          🎉 New Update Available: {latestRelease.tag}
+                        </div>
+                        <pre className="release-notes">{latestRelease.notes}</pre>
+                        <div className="set-actions-row">
+                          <button
+                            className="top-pill active"
+                            onClick={() =>
+                              sendWindowCmd('open-url', latestRelease.exeUrl || latestRelease.url)
+                            }
+                          >
+                            ⬇ Download Latest Release (.exe)
+                          </button>
+                          <button
+                            className="top-pill"
+                            onClick={() => sendWindowCmd('open-url', latestRelease.url)}
+                          >
+                            View on GitHub
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                    {updateStatus === 'error' && (
+                      <div style={{ color: '#fca5a5' }}>
+                        Could not reach GitHub repo <code>{ghRepo}</code>. Once you publish your repo on GitHub, updates will appear here automatically!
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Floating Search Modal */}
+      <AnimatePresence>
+        {searchModalOpen && (
+          <motion.div
+            className="floating-search-modal"
+            initial={{ opacity: 0, y: 20, scale: 0.95 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 15, scale: 0.95 }}
+          >
+            <div className="fsm-row">
+              <input
+                autoFocus
+                className="fsm-input"
+                placeholder="Type any phonk, underground track, artist, or lyrics & press Enter…"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') runSearch(query)
+                  if (e.key === 'Escape') setSearchModalOpen(false)
+                }}
+              />
+              <button className="top-pill active" onClick={() => runSearch(query)}>Search All</button>
+              <button className="top-pill" onClick={() => setSearchModalOpen(false)}>✕</button>
+            </div>
+            {suggestions.length > 0 ? (
+              <div className="fsm-suggestions">
+                {suggestions.map((s) => (
+                  <div
+                    key={s.id}
+                    className="sug-item"
+                    onClick={() => {
+                      setSearchModalOpen(false)
+                      setResults((prev) => [s, ...prev.filter((x) => x.id !== s.id)])
+                      setFocusIdx(0)
+                      playTrack(s, 0)
+                    }}
+                  >
+                    <img
+                      key={s.id}
+                      src={getArtworkUrl(s)}
+                      alt=""
+                      onError={(e) => handleImageFallback(e, s)}
+                    />
+                    <div className="sug-meta">
+                      <div className="sug-t">{s.title}</div>
+                      <div className="sug-a">{s.artist}</div>
+                    </div>
+                    <span className="sug-play">▶</span>
+                  </div>
+                ))}
+              </div>
+            ) : recentSearches.length > 0 ? (
+              <div className="fsm-suggestions">
+                <div className="recent-head" style={{ padding: '4px 6px 6px' }}>
+                  <span>🕒 RECENT SEARCHES</span>
+                  <button className="recent-clear-btn" onClick={() => setRecentSearches([])}>
+                    Clear
+                  </button>
+                </div>
+                {recentSearches.map((term, i) => (
+                  <div
+                    key={i}
+                    className="recent-search-item"
+                    onClick={() => {
+                      setQuery(term)
+                      runSearch(term)
+                    }}
+                  >
+                    <span>🔍 {term}</span>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* ================= LOCAL MUSIC LIBRARY ================= */}
+      <AnimatePresence>
+        {libOpen && (
+          <motion.div
+            className="lib-overlay"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setLibOpen(false)}
+          >
+            <motion.div
+              className="lib-card"
+              initial={{ opacity: 0, y: 24, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 24, scale: 0.98 }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="lib-head">
+                <div>
+                  <div className="lib-title">Music Library</div>
+                  <div className="lib-sub">
+                    {libTracks.length} songs from {libRoots.length} folder{libRoots.length === 1 ? '' : 's'}
+                  </div>
+                </div>
+                <button className="lib-x" onClick={() => setLibOpen(false)} title="Close (Esc)">
+                  ✕
+                </button>
+              </div>
+
+              <div className="lib-roots">
+                {libRoots.map((r) => (
+                  <span className="lib-chip" key={r} title={r}>
+                    {r.split(/[\\/]/).filter(Boolean).slice(-2).join(' / ') || r}
+                    <button onClick={() => libRemoveFolder(r)} title="Remove this folder from the library">
+                      ×
+                    </button>
+                  </span>
+                ))}
+                <button className="lib-btn" onClick={libAddFolder} disabled={!!libScan}>
+                  + Add folder
+                </button>
+                <button className="lib-btn" onClick={libRescan} disabled={!libRoots.length || !!libScan}>
+                  Rescan
+                </button>
+              </div>
+
+              {libScan && (
+                <div className="lib-scan">
+                  Scanning your music…{libScan.total ? ` ${libScan.done} / ${libScan.total}` : ''}
+                </div>
+              )}
+
+              <div className="lib-tools">
+                <input
+                  className="lib-search"
+                  placeholder="Search your library…"
+                  value={libQuery}
+                  onChange={(e) => setLibQuery(e.target.value)}
+                  autoFocus
+                />
+                <button className="lib-btn accent" onClick={() => libPlay(libFiltered, 0)} disabled={!libFiltered.length}>
+                  Play all
+                </button>
+                <button className="lib-btn" onClick={() => libPlay(libFiltered, 0, true)} disabled={!libFiltered.length}>
+                  Shuffle
+                </button>
+              </div>
+
+              <LibraryPanel
+                tracks={libFiltered}
+                onPlay={onLibPlay}
+                empty={
+                  libTracks.length
+                    ? 'No songs match your search.'
+                    : 'Click “+ Add folder” and pick the folder that holds your music (MP3, FLAC, M4A, WAV, OGG).'
+                }
+              />
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Ultra-Tall Condensed Clock / Timer Numeral */}
+      <div
+        className={
+          `clock-wrap ${baseTheme.clockStyle}` +
+          (themeId === 4 ? ' corner-clock' : themeId === 9 ? ' zen-clock' : sbClass)
+        }
+        onClick={() => setShowWallClock(!showWallClock)}
+        title="Click to toggle between Wall Clock (2:41) and Song Timer (0:13)"
+      >
+        <div className="clock-date">{dateStr}</div>
+        <div className="clock-num">
+          <span>{clockLeft}</span>
+          <span className="clock-colon">
+            <i />
+            <i />
+          </span>
+          <span>{clockRight}</span>
+        </div>
+      </div>
+
+      {/* 3D Tilted Left Tracklist Sidebar */}
+      {isSidebarShown && (
+        <div className="tilted-sidebar">
+          <div className="sidebar-panel">
+            <div className="sb-header">
+              <div className="sb-collage">
+                {(activeSidebarList.length ? activeSidebarList : results).slice(0, 4).map((item, idx) => (
+                  <img
+                    key={item.id || idx}
+                    src={getArtworkUrl(item)}
+                    alt=""
+                    onError={(e) => handleImageFallback(e, item)}
+                  />
+                ))}
+              </div>
+              <div
+                className="sb-head-text"
+                style={{ cursor: 'pointer' }}
+                onClick={() => setSidebarTab((t) => (t === 'queue' ? 'likes' : 'queue'))}
+                title="Click to switch between Queue and Liked Songs"
+              >
+                <div className="sb-title">
+                  {sidebarTab === 'likes' ? `♥ Liked Songs (${likedTracks.length}) ⌄` : 'Continue Playing ⌄'}
+                </div>
+                <div className="sb-sub">
+                  {sidebarTab === 'likes'
+                    ? 'Click header to return to Queue'
+                    : displayTrack
+                    ? `Songs like ${displayTrack.title}`
+                    : `Showing ${results.length} tracks`}
+                </div>
+              </div>
+              <button
+                className={'sb-refresh-btn' + (sidebarTab === 'likes' ? ' active-like-tab' : '')}
+                onClick={() => setSidebarTab((t) => (t === 'queue' ? 'likes' : 'queue'))}
+                title="Toggle ♥ Liked Songs Playlist"
+              >
+                {sidebarTab === 'likes' ? '♥' : '♡'}
+              </button>
+            </div>
+
+            <div className="sb-list">
+              {activeSidebarList.map((t, i) => {
+                const isPlayingThis = playingTrack?.id === t.id
+                return (
+                  <div
+                    key={t.id}
+                    className={'sb-row' + (isPlayingThis ? ' on' : '')}
+                    onClick={() => playTrack(t, i)}
+                  >
+                    <img
+                      key={t.id}
+                      src={getArtworkUrl(t)}
+                      alt=""
+                      onError={(e) => handleImageFallback(e, t)}
+                    />
+                    <div className="sb-meta">
+                      <div className="sb-t">{t.title}</div>
+                      <div className="sb-a">{t.artist} ✰</div>
+                    </div>
+                    {isPlayingThis && (
+                      <div className="eq-bars">
+                        <span /><span /><span /><span />
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
+              {sidebarTab === 'likes' && likedTracks.length === 0 && (
+                <div className="sb-msg">No liked songs yet. Click ♡ on any track to save it here!</div>
+              )}
+              {sidebarTab === 'queue' && msg && <div className="sb-msg">{msg}</div>}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= THEME 1 & 2: 3D COVERFLOW OR LYRICS STAGE ================= */}
+      {(themeId === 1 || themeId === 2) && (
+        <>
+          {!lyricsMode ? (
+            <div
+              className={'flow' + sbClass}
+              style={{ '--bounce': artBounceEnabled ? bassPulse.toFixed(3) : '0' } as React.CSSProperties}
+            >
+              {results.map((t, i) => {
+                const d = i - focusIdx
+                if (Math.abs(d) > 4) return null
+                return <CoverCard key={t.id} t={t} i={i} d={d} onPick={onPickCard} />
+              })}
+            </div>
+          ) : (
+            renderSharedLyricsStage()
+          )}
+
+          {themeId === 2 && !lyricsMode && (
+            <div className={'arc-progress-wrap' + sbClass}>
+              <span className="arc-time">{fmt(time)}</span>
+              <svg
+                className="arc-svg"
+                viewBox="0 0 540 50"
+                onClick={(e) => {
+                  const rect = e.currentTarget.getBoundingClientRect()
+                  seekTo((e.clientX - rect.left) / rect.width)
+                }}
+              >
+                <path
+                  d="M 10 12 Q 270 46 530 12"
+                  fill="none"
+                  stroke="rgba(255,255,255,0.2)"
+                  strokeWidth="3.5"
+                  strokeLinecap="round"
+                />
+                <path
+                  d="M 10 12 Q 270 46 530 12"
+                  fill="none"
+                  stroke="var(--accent)"
+                  strokeWidth="4.5"
+                  strokeLinecap="round"
+                  pathLength={100}
+                  strokeDasharray={100}
+                  strokeDashoffset={100 - progress * 100}
+                />
+              </svg>
+              <span className="arc-time">-{fmt(Math.max(0, totalDur - time))}</span>
+            </div>
+          )}
+        </>
+      )}
+
+      {/* ================= THEME 3: CIRCULAR DIAL + LEFT VOLUME ARC + SMOOTH RADIAL WHEEL ================= */}
+      {themeId === 3 && (
+        <>
+          {!lyricsMode ? (
+            <div
+              className={'dial-stage' + sbClass}
+              onWheel={(e) => {
+                if ((e.target as HTMLElement)?.closest('.vol-arc-zone')) {
+                  e.stopPropagation()
+                  changeVolume(volume + (e.deltaY < 0 ? 0.06 : -0.06))
+                }
+              }}
+            >
+              <div className="dial-center">
+                <svg
+                  className="dial-ring-svg"
+                  viewBox="0 0 360 360"
+                  onClick={(e) => {
+                    const rect = e.currentTarget.getBoundingClientRect()
+                    const x = ((e.clientX - rect.left) / rect.width) * 360
+                    const y = ((e.clientY - rect.top) / rect.height) * 360
+                    const dx = x - 180
+                    const dy = y - 180
+                    const dist = Math.sqrt(dx * dx + dy * dy)
+                    let deg = (Math.atan2(dy, dx) * 180) / Math.PI
+                    if (deg < 0) deg += 360
+
+                    if (dist > 148 && deg >= 130 && deg <= 230) {
+                      const vRatio = (deg - 142) / 76
+                      changeVolume(vRatio)
+                      return
+                    }
+
+                    const seekDeg = (deg - 135 + 360) % 360
+                    seekTo(seekDeg / 360)
+                  }}
+                >
+                  <g className="vol-arc-zone">
+                    <path
+                      d="M 52.3 279.7 A 162 162 0 0 1 52.3 80.3"
+                      fill="none"
+                      stroke="rgba(255,255,255,0.16)"
+                      strokeWidth="3.5"
+                      strokeLinecap="round"
+                    />
+                    <path
+                      d="M 52.3 279.7 A 162 162 0 0 1 52.3 80.3"
+                      fill="none"
+                      stroke="var(--accent)"
+                      strokeWidth="4.5"
+                      strokeLinecap="round"
+                      pathLength={100}
+                      strokeDasharray={100}
+                      strokeDashoffset={100 - effectiveVol * 100}
+                    />
+                    <circle
+                      cx={volKnobX}
+                      cy={volKnobY}
+                      r="5.5"
+                      fill="#ffffff"
+                      stroke="var(--accent)"
+                      strokeWidth="2"
+                    />
+                  </g>
+
+                  <circle
+                    cx="180"
+                    cy="180"
+                    r="134"
+                    fill="none"
+                    stroke="rgba(255,255,255,0.18)"
+                    strokeWidth="4"
+                  />
+                  <circle
+                    cx="180"
+                    cy="180"
+                    r="134"
+                    fill="none"
+                    stroke="var(--accent)"
+                    strokeWidth="5"
+                    strokeLinecap="round"
+                    pathLength={100}
+                    strokeDasharray={100}
+                    strokeDashoffset={100 - progress * 100}
+                    transform="rotate(135 180 180)"
+                  />
+                </svg>
+
+                <button
+                  className="vol-arc-ico top"
+                  onClick={() => changeVolume(Math.min(1, volume + 0.12))}
+                  title="Volume Up"
+                >
+                  🔊
+                </button>
+                <button
+                  className="vol-arc-ico bottom"
+                  onClick={toggleMute}
+                  title="Mute / Unmute"
+                >
+                  🔉
+                </button>
+
+                <div
+                  className="dial-art-wrap"
+                  onClick={togglePlay}
+                  style={{ transform: artBounceEnabled ? `scale(${1 + bassPulse * 0.02})` : 'none' }}
+                >
+                  <img
+                    key={displayTrack?.id || 'dial-art'}
+                    src={getArtworkUrl(displayTrack)}
+                    alt=""
+                    onError={(e) => handleImageFallback(e, displayTrack)}
+                  />
+                  <div className="dial-meta-overlay">
+                    <div className="dial-title">{displayTrack?.title}</div>
+                    <div className="dial-artist">{displayTrack?.artist} ✰</div>
+                    <div className="dial-time">
+                      <span>{fmtPad(time)}</span>
+                      <span>{fmtPad(totalDur)}</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="radial-wheel">
+                {results.map((t, i) => {
+                  const d = i - focusIdx
+                  if (Math.abs(d) > 3) return null
+                  const angleDeg = d * 21
+                  const isFocused = hoverWheelIdx === i || (hoverWheelIdx === null && d === 0)
+                  const r = 154
+                  return (
+                    <div
+                      key={t.id}
+                      className={'wheel-item' + (isFocused ? ' active' : '')}
+                      style={{
+                        transform: `rotate(${angleDeg}deg) translateX(${r}px)`,
+                        opacity: 1 - Math.abs(d) * 0.16,
+                      }}
+                      onMouseEnter={() => setHoverWheelIdx(i)}
+                      onMouseLeave={() => setHoverWheelIdx(null)}
+                      onClick={() => {
+                        setFocusIdx(i)
+                        playTrack(t, i)
+                      }}
+                    >
+                      <img
+                        key={t.id}
+                        src={getArtworkUrl(t)}
+                        alt=""
+                        onError={(e) => handleImageFallback(e, t)}
+                      />
+                      <span className="wheel-label">{t.title}</span>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          ) : (
+            renderSharedLyricsStage()
+          )}
+        </>
+      )}
+
+      {/* ================= THEME 5: VINYL SLEEVE STUDIO ================= */}
+      {themeId === 5 && (
+        <>
+          {!lyricsMode ? (
+            <div className={'vinyl-studio-stage' + sbClass}>
+              <div className="vinyl-sleeve-assembly" onClick={togglePlay}>
+                <div className="vinyl-sleeve-box">
+                  <img
+                    key={displayTrack?.id || 'vinyl-sleeve-art'}
+                    src={getArtworkUrl(displayTrack)}
+                    alt=""
+                    onError={(e) => handleImageFallback(e, displayTrack)}
+                  />
+                  <div className="vinyl-sleeve-spine" />
+                </div>
+                <div className={'vinyl-disc' + (playing ? ' spinning' : '')}>
+                  <div className="vinyl-grooves" />
+                  <div className="vinyl-center-label">
+                    <img
+                      key={displayTrack?.id ? `vinyl-label-${displayTrack.id}` : 'vinyl-label-art'}
+                      src={getArtworkUrl(displayTrack)}
+                      alt=""
+                      onError={(e) => handleImageFallback(e, displayTrack)}
+                    />
+                    <span className="vinyl-hole" />
+                  </div>
+                </div>
+              </div>
+
+              <div className="vinyl-meta-panel">
+                <div className="vinyl-badge">● ANALOG STUDIO MASTER</div>
+                <div className="vinyl-title">{displayTrack?.title ?? 'Select a Track'}</div>
+                <div className="vinyl-artist">
+                  {displayTrack?.artist} — <span>{displayTrack?.album}</span>
+                </div>
+
+                <div
+                  className="vinyl-scrubber"
+                  onClick={(e) => {
+                    const rect = e.currentTarget.getBoundingClientRect()
+                    seekTo((e.clientX - rect.left) / rect.width)
+                  }}
+                >
+                  <div className="vinyl-scrubber-fill" style={{ width: `${progress * 100}%` }} />
+                  <div className="vinyl-scrubber-knob" style={{ left: `${progress * 100}%` }} />
+                </div>
+                <div className="vinyl-time-row">
+                  <span>{fmtPad(time)}</span>
+                  <span>-{fmtPad(Math.max(0, totalDur - time))}</span>
+                </div>
+              </div>
+            </div>
+          ) : (
+            renderSharedLyricsStage()
+          )}
+        </>
+      )}
+
+      {/* ================= THEME 6: NEON CYBER DECK (REAL FFT SPECTRUM VISUALIZER!) ================= */}
+      {themeId === 6 && (
+        <>
+          {!lyricsMode ? (
+            <div className={'cyber-deck-stage' + sbClass}>
+              <div className="cyber-main-card">
+                <div className="cyber-art-frame" onClick={togglePlay}>
+                  <img
+                    key={displayTrack?.id || 'cyber-art'}
+                    src={getArtworkUrl(displayTrack)}
+                    alt=""
+                    onError={(e) => handleImageFallback(e, displayTrack)}
+                  />
+                  <div className="cyber-corner tl" />
+                  <div className="cyber-corner br" />
+                </div>
+
+                <div className="cyber-info">
+                  <div className="cyber-tag">
+                    SYS.AUDIO // {dspPreset.toUpperCase()} // LIVE FFT
+                  </div>
+                  <div className="cyber-title">{displayTrack?.title}</div>
+                  <div className="cyber-artist">{displayTrack?.artist}</div>
+
+                  {/* 28-Bar Real Web Audio FFT Spectrum Analyzer */}
+                  <div
+                    className="cyber-spectrum"
+                    onClick={(e) => {
+                      const rect = e.currentTarget.getBoundingClientRect()
+                      seekTo((e.clientX - rect.left) / rect.width)
+                    }}
+                    title="Click anywhere on spectrum to seek"
+                  >
+                    {freqBars.map((barHeight, idx) => {
+                      const played = idx / 28 <= progress
+                      return (
+                        <span
+                          key={idx}
+                          className={'spec-bar' + (played ? ' on' : '')}
+                          style={{ height: `${playing ? barHeight : 8}px` }}
+                        />
+                      )
+                    })}
+                  </div>
+
+                  <div className="cyber-times">
+                    <span>T+{fmtPad(time)}</span>
+                    <span>DUR//{fmtPad(totalDur)}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : (
+            renderSharedLyricsStage()
+          )}
+        </>
+      )}
+
+      {/* ================= THEME 7: EDITORIAL SPLIT STAGE ================= */}
+      {themeId === 7 && (
+        <div className={'editorial-stage' + sbClass}>
+          <div className="ed-left-column">
+            <div className="ed-kicker">FEATURED TRACK // {displayTrack?.album}</div>
+            <div className="ed-big-title">{displayTrack?.title}</div>
+            <div className="ed-big-artist">BY {displayTrack?.artist?.toUpperCase()}</div>
+
+            <div className="ed-inline-lyrics">
+              {activeLine >= 0 && lines[activeLine] ? (
+                <motion.div
+                  key={activeLine}
+                  className="ed-lyric-quote"
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                >
+                  “{lines[activeLine].text}”
+                </motion.div>
+              ) : (
+                <div className="ed-lyric-quote dim">
+                  {loadingLyrics ? 'Syncing editorial lyrics…' : '♪ Instrumental / Ready'}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="ed-right-portrait" onClick={togglePlay}>
+            <img
+              key={displayTrack?.id || 'ed-portrait-art'}
+              src={getArtworkUrl(displayTrack)}
+              alt=""
+              onError={(e) => handleImageFallback(e, displayTrack)}
+            />
+            <div className="ed-portrait-caption">
+              <span>{fmtPad(time)}</span>
+              <div
+                className="ed-mini-bar"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  const rect = e.currentTarget.getBoundingClientRect()
+                  seekTo((e.clientX - rect.left) / rect.width)
+                }}
+              >
+                <div style={{ width: `${progress * 100}%` }} />
+              </div>
+              <span>{fmtPad(totalDur)}</span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= THEME 8: FLOATING BENTO GRID ================= */}
+      {themeId === 8 && (
+        <div className={'bento-stage' + sbClass}>
+          <div className="bento-tile bento-art-tile" onClick={togglePlay}>
+            <img
+              key={displayTrack?.id || 'bento-art'}
+              src={getArtworkUrl(displayTrack)}
+              alt=""
+              onError={(e) => handleImageFallback(e, displayTrack)}
+            />
+            <div className="bento-art-overlay">
+              <span className="bento-badge">NOW PLAYING</span>
+              <div className="bento-t">{displayTrack?.title}</div>
+              <div className="bento-a">{displayTrack?.artist}</div>
+            </div>
+          </div>
+
+          <div className="bento-tile bento-lyrics-tile">
+            <div className="bento-tile-head">
+              <span>💬 LIVE LYRICS</span>
+              <button className="bento-mini-btn" onClick={cycleOtherLyrics}>
+                Switch Version
+              </button>
+            </div>
+            <ChalkGlitchBackdrop activeLine={activeLine} prevText={prevLineText} />
+            <div className="bento-lyrics-body">
+              <AnimatePresence mode="wait">
+                {activeLine >= 0 && lines[activeLine] ? (
+                  <StageLyricPhrase
+                    key={activeLine}
+                    line={lines[activeLine]}
+                    time={lt}
+                    nextTime={nextLineTime}
+                    themeId={themeId}
+                  />
+                ) : (
+                  <div className="ib-lyric-wait">
+                    {loadingLyrics ? 'SYNCING…' : '♪  ♪  ♪'}
+                  </div>
+                )}
+              </AnimatePresence>
+            </div>
+          </div>
+
+          <div className="bento-tile bento-queue-tile">
+            <div className="bento-tile-head">
+              <span>UP NEXT QUEUE</span>
+              <span>{results.length} TRACKS</span>
+            </div>
+            <div className="bento-queue-list">
+              {results.slice(0, 8).map((t, i) => (
+                <div
+                  key={t.id}
+                  className={'bento-q-row' + (playingTrack?.id === t.id ? ' on' : '')}
+                  onClick={() => playTrack(t, i)}
+                >
+                  <img
+                    key={t.id}
+                    src={getArtworkUrl(t)}
+                    alt=""
+                    onError={(e) => handleImageFallback(e, t)}
+                  />
+                  <div className="bento-q-meta">
+                    <div className="bento-qt">{t.title}</div>
+                    <div className="bento-qa">{t.artist}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= THEME 9: CINEMA ZEN MODE ================= */}
+      {themeId === 9 && (
+        <div className="cinema-zen-stage">
+          <div className="cinema-now-floating" onClick={togglePlay}>
+            <img
+              key={displayTrack?.id || 'cinema-art'}
+              src={getArtworkUrl(displayTrack)}
+              alt=""
+              onError={(e) => handleImageFallback(e, displayTrack)}
+            />
+            <div>
+              <div className="cin-t">{displayTrack?.title}</div>
+              <div className="cin-a">{displayTrack?.artist}</div>
+            </div>
+          </div>
+
+          <div className="cinema-subtitle-box">
+            <AnimatePresence mode="wait">
+              {activeLine >= 0 && lines[activeLine] ? (
+                <motion.div
+                  key={activeLine}
+                  className="cinema-subtitle-line"
+                  initial={{ opacity: 0, y: 14, filter: 'blur(4px)' }}
+                  animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+                  exit={{ opacity: 0, y: -10, filter: 'blur(4px)' }}
+                  transition={{ duration: 0.25 }}
+                >
+                  {lines[activeLine].text}
+                </motion.div>
+              ) : (
+                <div className="cinema-subtitle-line dim">
+                  {loadingLyrics ? 'Loading subtitles…' : '♪'}
+                </div>
+              )}
+            </AnimatePresence>
+          </div>
+        </div>
+      )}
+
+      {/* ================= BOTTOM HUD & PLAYER BARS (ALL THEMES EXCEPT 4) ================= */}
+      {themeId !== 4 && (
+        <div className={'bottom-area' + sbClass}>
+          <AnimatePresence>
+            {syncPopupOpen && (
+              <motion.div
+                className="sync-popup"
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: 10 }}
+              >
+                <span>Lyric Offset: {offset > 0 ? `+${offset}` : offset}s</span>
+                <button onClick={() => setOffset((o) => Number((o - 0.5).toFixed(1)))}>−0.5s</button>
+                <button onClick={() => setOffset(0)}>Reset</button>
+                <button onClick={() => setOffset((o) => Number((o + 0.5).toFixed(1)))}>+0.5s</button>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          <div className="hud-dots-row">
+            <div className="dots-pill">
+              {lyricsMode && (
+                <button
+                  className={'hud-svg-btn eye-btn' + (hideStageCard ? ' active' : '')}
+                  onClick={() => setHideStageCard(!hideStageCard)}
+                  title="Hide/Show Album Card"
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z" /><circle cx="12" cy="12" r="3" /></svg>
+                </button>
+              )}
+              {([1, 2, 3, 4, 5, 6, 7, 8, 9] as ThemeId[]).map((n) => (
+                <span
+                  key={n}
+                  className={'dot' + (n === themeId ? ' on' : '')}
+                  onClick={() => setThemeId(n)}
+                  title={THEMES[n].name}
+                />
+              ))}
+            </div>
+            <div className="hud-mini-icons">
+              <button
+                className={'hud-svg-btn' + (dspPreset !== 'normal' ? ' active pill' : '')}
+                onClick={() => setFxOpen(!fxOpen)}
+                title="Audio Effects (Slowed + Reverb / Bass Boost)"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="4" y1="21" x2="4" y2="14" /><line x1="4" y1="10" x2="4" y2="3" /><line x1="12" y1="21" x2="12" y2="12" /><line x1="12" y1="8" x2="12" y2="3" /><line x1="20" y1="21" x2="20" y2="16" /><line x1="20" y1="12" x2="20" y2="3" /><line x1="1" y1="14" x2="7" y2="14" /><line x1="9" y1="8" x2="15" y2="8" /><line x1="17" y1="16" x2="23" y2="16" /></svg>
+                {dspPreset !== 'normal' && <span>{dspPreset}</span>}
+              </button>
+              <button
+                className="hud-svg-btn"
+                onClick={() => fetchRadioMixForCurrent(false)}
+                title="Add Endless Radio Mix for Current Song"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="2" /><path d="M16.2 7.8a6 6 0 0 1 0 8.4" /><path d="M7.8 16.2a6 6 0 0 1 0-8.4" /><path d="M19.1 4.9a10 10 0 0 1 0 14.2" /><path d="M4.9 19.1a10 10 0 0 1 0-14.2" /></svg>
+              </button>
+              <button
+                className={'hud-svg-btn' + (downloadingTrack ? ' active' : '')}
+                onClick={downloadCurrentTrack}
+                title="Save Song to Offline Library"
+              >
+                {downloadingTrack ? <span className="play-spinner" /> : (
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
+                )}
+              </button>
+              <button
+                className={'hud-svg-btn' + (sleepRemaining !== null ? ' active pill' : '')}
+                onClick={cycleSleepTimer}
+                title="Sleep Timer (Click to cycle: 15m -> 30m -> 60m -> Off)"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><polyline points="12 7 12 12 15 14" /></svg>
+                {sleepRemaining !== null && <span>{`${Math.ceil(sleepRemaining / 60)}m`}</span>}
+              </button>
+              <button
+                className={'hud-svg-btn' + (searchModalOpen ? ' active' : '')}
+                onClick={() => setSearchModalOpen(!searchModalOpen)}
+                title="Search Songs (/ or Ctrl+F)"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="7" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>
+              </button>
+              {window.sonix && (
+                <button
+                  className={'hud-svg-btn' + (libOpen ? ' active' : '')}
+                  onClick={() => setLibOpen(!libOpen)}
+                  title="Music Library (Ctrl+L)"
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+                  </svg>
+                </button>
+              )}
+              <button className="hud-svg-btn" onClick={() => setSettingsOpen(true)} title="Settings & Updates">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" /></svg>
+              </button>
+            </div>
+          </div>
+
+          {/* Dedicated High-Visibility Scrubber Bar above the player pill in Themes 1, 6, 8 */}
+          {(themeId === 1 || themeId === 6 || themeId === 8) && (
+            <div className="pill-top-scrubber-wrap">
+              <span className="scrubber-time">{fmtPad(time)}</span>
+              <div
+                className="pill-scrubber-track"
+                onClick={(e) => {
+                  const rect = e.currentTarget.getBoundingClientRect()
+                  seekTo((e.clientX - rect.left) / rect.width)
+                }}
+                title="Click anywhere to seek"
+              >
+                <div
+                  className="pill-scrubber-fill"
+                  style={{ width: `${progress * 100}%` }}
+                />
+                <div
+                  className="pill-scrubber-thumb"
+                  style={{ left: `${progress * 100}%` }}
+                />
+              </div>
+              <span className="scrubber-time">
+                -{fmtPad(Math.max(0, totalDur - time))}
+              </span>
+            </div>
+          )}
+
+          {themeId === 1 || themeId === 6 || themeId === 8 ? (
+            <div className="ib-pill-bar">
+              <span className="rec-dot" />
+              <button
+                className={'ib-ctl queue-mode-btn' + (shuffle ? ' active' : '')}
+                onClick={() => setShuffle(!shuffle)}
+                title={shuffle ? 'Shuffle: ON' : 'Shuffle: OFF'}
+              >
+                <ShuffleIcon size={15} />
+              </button>
+              <button
+                className={'ib-ctl queue-mode-btn' + (repeatMode !== 'off' ? ' active' : '')}
+                onClick={cycleRepeatMode}
+                title={`Repeat: ${repeatMode === 'one' ? 'Repeat 1 Song' : repeatMode === 'all' ? 'Repeat All' : 'OFF'}`}
+              >
+                <RepeatIcon mode={repeatMode} size={15} />
+              </button>
+              <button className="ib-ctl" onClick={playPrev} title="Previous">
+                <PrevIcon size={16} />
+              </button>
+              <button className="ib-ctl play-pause" onClick={togglePlay} title={playing ? 'Pause' : 'Play'}>
+                {loadingAudio ? <span className="play-spinner" /> : playing ? <PauseIcon size={17} /> : <PlayIcon size={17} />}
+              </button>
+              <button className="ib-ctl" onClick={() => playNext()} title="Next">
+                <NextIcon size={16} />
+              </button>
+
+              <div className="ib-track-box">
+                <img
+                  key={displayTrack?.id || displayTrack?.videoId || 'bottom-track-art'}
+                  src={getArtworkUrl(displayTrack)}
+                  alt=""
+                  onError={(e) => handleImageFallback(e, displayTrack)}
+                />
+                <div className="ib-track-meta">
+                  <div className="ib-t">{displayTrack?.title ?? 'Select a song'}</div>
+                  <div className="ib-a">
+                    {displayTrack?.artist} — {displayTrack?.album}
+                  </div>
+                </div>
+                <button
+                  className={'ib-sub-btn' + (likedIds[displayTrack?.id || ''] ? ' liked' : '')}
+                  onClick={() => toggleLike(displayTrack)}
+                  title="Favorite"
+                >
+                  {likedIds[displayTrack?.id || ''] ? '♥' : '♡'}
+                </button>
+                <button
+                  className="ib-sub-btn"
+                  onClick={() => setSyncPopupOpen(!syncPopupOpen)}
+                  title="Lyric Sync Offset"
+                >
+                  •••
+                </button>
+              </div>
+
+              <button
+                className={'ib-ico-btn' + (lyricsMode ? ' active' : '')}
+                onClick={() => setLyricsMode(!lyricsMode)}
+                title="Toggle Lyrics Stage (L)"
+              >
+                💬
+              </button>
+              <button
+                className="ib-ico-btn"
+                onClick={() => setThemeId(((themeId % 9) + 1) as ThemeId)}
+                title="Next Theme Layout"
+              >
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></svg>
+              </button>
+              <button
+                className={'ib-ico-btn' + (!sidebarVisible ? ' active' : '')}
+                onClick={() => setSidebarVisible(!sidebarVisible)}
+                title="Toggle Left Tracklist"
+              >
+                🌙
+              </button>
+              <VolumeControl volume={volume} muted={muted} onChange={changeVolume} onToggle={toggleMute} />
+            </div>
+          ) : (
+            <div className="ib-minimal-bar">
+              {themeId === 2 && displayTrack && (
+                <div className="min-song-header">
+                  <div className="min-t">{displayTrack.title}</div>
+                  <div className="min-a">
+                    {displayTrack.artist} — {displayTrack.album}
+                  </div>
+                </div>
+              )}
+              <div className="min-three-clusters">
+                <div className="min-cluster">
+                  <span className="rec-square">●</span>
+                  <button
+                    className={'ib-ctl queue-mode-btn' + (shuffle ? ' active' : '')}
+                    onClick={() => setShuffle(!shuffle)}
+                    title={shuffle ? 'Shuffle: ON' : 'Shuffle: OFF'}
+                  >
+                    <ShuffleIcon size={14} />
+                  </button>
+                  <button
+                    className={'ib-ctl queue-mode-btn' + (repeatMode !== 'off' ? ' active' : '')}
+                    onClick={cycleRepeatMode}
+                    title={`Repeat: ${repeatMode === 'one' ? 'Repeat 1 Song' : repeatMode === 'all' ? 'Repeat All' : 'OFF'}`}
+                  >
+                    <RepeatIcon mode={repeatMode} size={14} />
+                  </button>
+                  <button
+                    className={'ib-ctl heart-toggle' + (likedIds[displayTrack?.id || ''] ? ' liked-txt' : '')}
+                    onClick={() => toggleLike(displayTrack)}
+                    title="Favorite"
+                  >
+                    {likedIds[displayTrack?.id || ''] ? '♥' : '♡'}
+                  </button>
+                </div>
+
+                <div className="min-cluster center-transport">
+                  <button className="circle-transport-btn" onClick={playPrev} title="Previous">
+                    <PrevIcon size={15} />
+                  </button>
+                  <button
+                    className={themeId === 2 ? 'orange-circle-play' : 'circle-transport-btn main'}
+                    onClick={togglePlay}
+                    title={playing ? 'Pause' : 'Play'}
+                  >
+                    {loadingAudio ? <span className="play-spinner" /> : playing ? <PauseIcon size={20} /> : <PlayIcon size={20} />}
+                  </button>
+                  <button className="circle-transport-btn" onClick={() => playNext()} title="Next">
+                    <NextIcon size={15} />
+                  </button>
+                </div>
+
+                <div className="min-cluster">
+                  <button
+                    className={'ib-ico-btn' + (lyricsMode ? ' active' : '')}
+                    onClick={() => setLyricsMode(!lyricsMode)}
+                    title="Toggle Lyrics Stage"
+                  >
+                    💬
+                  </button>
+                  <button
+                    className="ib-ico-btn"
+                    onClick={() => setThemeId(((themeId % 9) + 1) as ThemeId)}
+                    title="Next Theme Layout"
+                  >
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></svg>
+                  </button>
+                  <button
+                    className={'ib-ico-btn' + (!sidebarVisible ? ' active' : '')}
+                    onClick={() => setSidebarVisible(!sidebarVisible)}
+                    title="Toggle Sidebar"
+                  >
+                    🌙
+                  </button>
+                  <button
+                    className="ib-ico-btn"
+                    onClick={() => setSyncPopupOpen(!syncPopupOpen)}
+                    title="Lyric Sync Offset"
+                  >
+                    •••
+                  </button>
+                  {themeId !== 3 && themeId !== 7 && (
+                    <VolumeControl volume={volume} muted={muted} onChange={changeVolume} onToggle={toggleMute} />
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ================= THEME 4: COMPACT CORNER CARD + EXPANDABLE DRAWER ================= */}
+      {themeId === 4 && (
+        <div className="corner-widget">
+          <div className="corner-dots-bar">
+            {([1, 2, 3, 4, 5, 6, 7, 8, 9] as ThemeId[]).map((n) => (
+              <span
+                key={n}
+                className={'dot' + (n === themeId ? ' on' : '')}
+                onClick={() => setThemeId(n)}
+                title={THEMES[n].name}
+              />
+            ))}
+          </div>
+
+          <AnimatePresence>
+            {drawerOpen && (
+              <motion.div
+                className="corner-drawer"
+                initial={{ width: 0, opacity: 0 }}
+                animate={{ width: 640, opacity: 1 }}
+                exit={{ width: 0, opacity: 0 }}
+                transition={{ type: 'spring', stiffness: 210, damping: 26 }}
+              >
+                <div className="drawer-wheel">
+                  {results.map((t, i) => {
+                    const d = i - focusIdx
+                    if (Math.abs(d) > 3) return null
+                    const angleRad = (d * 28 * Math.PI) / 180
+                    const x = -Math.round((1 - Math.cos(angleRad)) * 45) - (d === 0 ? 8 : 0)
+                    const y = Math.round(Math.sin(angleRad) * 95)
+                    const rot = d * -12
+                    const scale = d === 0 ? 1.12 : Math.max(0.76, 0.95 - Math.abs(d) * 0.08)
+                    const isPlayingThis = playingTrack?.id === t.id
+                    return (
+                      <div
+                        key={t.id}
+                        className={'dw-item' + (isPlayingThis || d === 0 ? ' on' : '')}
+                        style={{
+                          transform: `translate(${x}px, ${y}px) rotate(${rot}deg) scale(${scale})`,
+                          opacity: 1 - Math.abs(d) * 0.16,
+                          zIndex: 10 - Math.abs(d),
+                        }}
+                        onClick={() => playTrack(t, i)}
+                      >
+                        <img
+                        key={t.id}
+                        src={getArtworkUrl(t)}
+                        alt=""
+                        onError={(e) => handleImageFallback(e, t)}
+                      />
+                      </div>
+                    )
+                  })}
+                </div>
+
+                <div className="drawer-lyrics-box">
+                  <div className="dl-badge">💬 LYRICS</div>
+                  <ChalkGlitchBackdrop activeLine={activeLine} prevText={prevLineText} />
+                  <AnimatePresence mode="wait">
+                    {activeLine >= 0 && lines[activeLine] ? (
+                      <StageLyricPhrase
+                        key={activeLine}
+                        line={lines[activeLine]}
+                        time={lt}
+                        nextTime={nextLineTime}
+                        themeId={themeId}
+                      />
+                    ) : (
+                      <div className="ib-lyric-wait glitch-text" data-text="WAITING FOR?">
+                        {loadingLyrics ? 'WAITING FOR?…' : '♪  ♪  ♪'}
+                      </div>
+                    )}
+                  </AnimatePresence>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          <div className="corner-card">
+            <button
+              className="drawer-toggle-handle"
+              onClick={() => setDrawerOpen(!drawerOpen)}
+              title={drawerOpen ? 'Collapse Drawer' : 'Expand Lyrics & Queue Drawer'}
+            >
+              {drawerOpen ? '›' : '‹'}
+            </button>
+
+            <div className="cc-art-wrap" onClick={togglePlay}>
+              <img
+                key={displayTrack?.id || 'corner-art'}
+                src={getArtworkUrl(displayTrack)}
+                alt=""
+                onError={(e) => handleImageFallback(e, displayTrack)}
+              />
+            </div>
+
+            <div className="cc-body">
+              <div className="cc-now-row">
+                <span className="cc-now-badge">● NOW PLAYING</span>
+                <button className="cc-pin-btn" onClick={() => setThemeId(5)} title="Switch to Theme 5">
+                  📌
+                </button>
+              </div>
+              <div className="cc-title">{displayTrack?.title ?? 'No Track'}</div>
+              <div className="cc-artist">{displayTrack?.artist}</div>
+
+              <div
+                className="cc-prog-bar"
+                onClick={(e) => {
+                  const rect = e.currentTarget.getBoundingClientRect()
+                  seekTo((e.clientX - rect.left) / rect.width)
+                }}
+              >
+                <div className="cc-prog-fill" style={{ width: `${progress * 100}%` }} />
+              </div>
+              <div className="cc-times">
+                <span>{fmtPad(time)}</span>
+                <span>{fmtPad(totalDur)}</span>
+              </div>
+
+              <div className="cc-controls">
+                <button
+                  className={'ib-ctl queue-mode-btn' + (shuffle ? ' active' : '')}
+                  onClick={() => setShuffle(!shuffle)}
+                  title={shuffle ? 'Shuffle: ON' : 'Shuffle: OFF'}
+                >
+                  <ShuffleIcon size={14} />
+                </button>
+                <button className="ib-ctl" onClick={playPrev} title="Previous">
+                  <PrevIcon size={14} />
+                </button>
+                <button className="cc-play-btn" onClick={togglePlay} title={playing ? 'Pause' : 'Play'}>
+                  {loadingAudio ? <span className="play-spinner" /> : playing ? <PauseIcon size={16} /> : <PlayIcon size={16} />}
+                </button>
+                <button className="ib-ctl" onClick={() => playNext()} title="Next">
+                  <NextIcon size={14} />
+                </button>
+                <button
+                  className={'ib-ctl queue-mode-btn' + (repeatMode !== 'off' ? ' active' : '')}
+                  onClick={cycleRepeatMode}
+                  title={`Repeat: ${repeatMode === 'one' ? 'Repeat 1 Song' : repeatMode === 'all' ? 'Repeat All' : 'OFF'}`}
+                >
+                  <RepeatIcon mode={repeatMode} size={14} />
+                </button>
+              </div>
+
+              <div className="cc-footer-icons">
+                <span className="rec-dot" />
+                <VolumeControl volume={volume} muted={muted} onChange={changeVolume} onToggle={toggleMute} />
+                <button className="ib-ico-btn" onClick={() => setDrawerOpen(!drawerOpen)}>💬</button>
+                <button className="ib-ico-btn" onClick={() => setFxOpen(!fxOpen)} title="Audio Effects"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="4" y1="21" x2="4" y2="14" /><line x1="4" y1="10" x2="4" y2="3" /><line x1="12" y1="21" x2="12" y2="12" /><line x1="12" y1="8" x2="12" y2="3" /><line x1="20" y1="21" x2="20" y2="16" /><line x1="20" y1="12" x2="20" y2="3" /><line x1="1" y1="14" x2="7" y2="14" /><line x1="9" y1="8" x2="15" y2="8" /><line x1="17" y1="16" x2="23" y2="16" /></svg></button>
+                <button className="ib-ico-btn" onClick={() => setSettingsOpen(true)}>⚙️</button>
+                <button className="ib-ico-btn" onClick={() => setThemeId(5)} title="Next Theme"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></svg></button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

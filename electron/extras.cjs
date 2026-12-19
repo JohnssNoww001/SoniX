@@ -1,0 +1,336 @@
+// SoniX extras: tray icon, song-change notifications, Discord status, lyric-card saving.
+const { app, Tray, Menu, Notification, nativeImage, ipcMain, net, dialog } = require('electron')
+const path = require('path')
+const fs = require('fs')
+const nodeNet = require('net')
+const crypto = require('crypto')
+
+const APP_ID = 'com.me.sonix'
+
+// ───────────────────────── Single instance (installed app only) ─────────────────────────
+function earlySetup(getWin) {
+  if (!app.isPackaged) return true
+  if (!app.requestSingleInstanceLock()) {
+    app.exit(0)
+    return false
+  }
+  app.on('second-instance', () => {
+    const w = getWin()
+    if (!w) return
+    if (w.isMinimized()) w.restore()
+    w.show()
+    w.focus()
+  })
+  return true
+}
+
+// ───────────────────────── Discord Rich Presence (local IPC, no extra packages) ─────────────────────────
+function pipePath(i) {
+  if (process.env.SONIX_DISCORD_IPC_DIR) return path.join(process.env.SONIX_DISCORD_IPC_DIR, `discord-ipc-${i}`)
+  if (process.platform === 'win32') return `\\\\?\\pipe\\discord-ipc-${i}`
+  const base = process.env.XDG_RUNTIME_DIR || process.env.TMPDIR || process.env.TMP || process.env.TEMP || '/tmp'
+  return path.join(base, `discord-ipc-${i}`)
+}
+
+function encodeFrame(op, data) {
+  const body = Buffer.from(JSON.stringify(data), 'utf8')
+  const buf = Buffer.alloc(8 + body.length)
+  buf.writeInt32LE(op, 0)
+  buf.writeInt32LE(body.length, 4)
+  body.copy(buf, 8)
+  return buf
+}
+
+class DiscordPresence {
+  constructor() {
+    this.clientId = ''
+    this.sock = null
+    this.ready = false
+    this.connecting = false
+    this.buffer = Buffer.alloc(0)
+    this.activity = null // latest activity we want shown (or null to clear)
+    this.dirty = false
+    this.retryTimer = null
+    this.sendTimer = null
+    this.lastSent = 0
+  }
+
+  setClient(id) {
+    id = String(id || '').trim()
+    if (id === this.clientId) return
+    this.clientId = id
+    this.teardown()
+    if (id) this.connect()
+  }
+
+  teardown() {
+    clearTimeout(this.retryTimer)
+    clearTimeout(this.sendTimer)
+    this.retryTimer = null
+    this.sendTimer = null
+    this.ready = false
+    this.connecting = false
+    this.buffer = Buffer.alloc(0)
+    if (this.sock) {
+      this.sock.removeAllListeners()
+      this.sock.on('error', () => {})
+      this.sock.destroy()
+      this.sock = null
+    }
+  }
+
+  connect(i = 0) {
+    if (!this.clientId || this.connecting || this.ready) return
+    if (i > 9) {
+      this.retryLater()
+      return
+    }
+    this.connecting = true
+    const sock = nodeNet.createConnection(pipePath(i))
+    let opened = false
+    sock.once('connect', () => {
+      opened = true
+      this.sock = sock
+      this.buffer = Buffer.alloc(0)
+      sock.write(encodeFrame(0, { v: 1, client_id: this.clientId }))
+    })
+    sock.on('data', (d) => this.onData(d))
+    sock.on('error', () => {
+      sock.destroy()
+      if (!opened) {
+        this.connecting = false
+        this.connect(i + 1)
+      }
+    })
+    sock.on('close', () => {
+      if (!opened) return
+      const wasCurrent = this.sock === sock
+      if (wasCurrent) {
+        this.sock = null
+        this.ready = false
+        this.connecting = false
+        this.retryLater()
+      }
+    })
+  }
+
+  retryLater() {
+    this.connecting = false
+    if (!this.clientId || this.retryTimer) return
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null
+      this.connect(0)
+    }, 15000)
+  }
+
+  onData(d) {
+    this.buffer = Buffer.concat([this.buffer, d])
+    while (this.buffer.length >= 8) {
+      const op = this.buffer.readInt32LE(0)
+      const len = this.buffer.readInt32LE(4)
+      if (this.buffer.length < 8 + len) break
+      let msg = null
+      try {
+        msg = JSON.parse(this.buffer.slice(8, 8 + len).toString('utf8'))
+      } catch {}
+      this.buffer = this.buffer.slice(8 + len)
+      if (op === 3 && this.sock) this.sock.write(encodeFrame(4, msg || {}))
+      else if (op === 2) this.teardownSoft()
+      else if (op === 1 && msg && msg.evt === 'READY') {
+        this.ready = true
+        this.connecting = false
+        this.dirty = true
+        this.flush()
+      }
+    }
+  }
+
+  teardownSoft() {
+    if (this.sock) this.sock.destroy()
+  }
+
+  // Discord allows only a few presence updates every 20s, so keep them at least 4s apart
+  setActivity(activity) {
+    this.activity = activity
+    this.dirty = true
+    this.flush()
+  }
+
+  flush() {
+    if (!this.ready || !this.sock || !this.dirty) return
+    const wait = this.lastSent + 4000 - Date.now()
+    if (wait > 0) {
+      if (!this.sendTimer) {
+        this.sendTimer = setTimeout(() => {
+          this.sendTimer = null
+          this.flush()
+        }, wait)
+      }
+      return
+    }
+    this.dirty = false
+    this.lastSent = Date.now()
+    const args = { pid: process.pid }
+    if (this.activity) args.activity = this.activity
+    try {
+      this.sock.write(encodeFrame(1, { cmd: 'SET_ACTIVITY', args, nonce: crypto.randomUUID() }))
+    } catch {}
+  }
+}
+
+function buildActivity(a) {
+  if (!a) return null
+  const pad = (s) => {
+    s = String(s || '').trim()
+    return (s.length < 2 ? s + '  ' : s).slice(0, 128)
+  }
+  const act = {
+    type: 2, // "Listening to"
+    details: pad(a.title),
+    state: pad(a.artist ? `by ${a.artist}` : 'SoniX'),
+    instance: false,
+  }
+  if (a.playing && a.duration > 0) {
+    const start = Math.floor(Date.now() / 1000 - (a.position || 0))
+    act.timestamps = { start, end: Math.floor(start + a.duration) }
+  } else if (a.playing) {
+    act.timestamps = { start: Math.floor(Date.now() / 1000 - (a.position || 0)) }
+  } else {
+    act.state = pad('Paused')
+  }
+  if (a.art && /^https?:\/\//i.test(a.art) && a.art.length < 256) {
+    act.assets = { large_image: a.art, large_text: pad(a.album || a.title) }
+  }
+  return act
+}
+
+// ───────────────────────── Tray, notifications, close-to-tray, lyric cards ─────────────────────────
+function loadIcon() {
+  for (const p of [path.join(__dirname, 'icon.png'), path.join(__dirname, '..', 'build', 'icon.png')]) {
+    try {
+      const img = nativeImage.createFromBuffer(fs.readFileSync(p))
+      if (!img.isEmpty()) return img
+    } catch {}
+  }
+  return nativeImage.createEmpty()
+}
+
+function setupExtras(win) {
+  app.setAppUserModelId(APP_ID)
+
+  const opts = { closeToTray: true, notify: true }
+  let quitting = false
+  let tray = null
+  let balloonShown = false
+  let lastNotified = ''
+  const appIcon = loadIcon()
+  const discord = new DiscordPresence()
+
+  const showWin = () => {
+    if (!win || win.isDestroyed()) return
+    if (win.isMinimized()) win.restore()
+    win.show()
+    win.focus()
+  }
+  const cmd = (c) => {
+    if (win && !win.isDestroyed()) win.webContents.send('media:cmd', c)
+  }
+
+  // Tray icon
+  if (!appIcon.isEmpty()) {
+    try {
+      tray = new Tray(appIcon.resize({ width: 24, height: 24, quality: 'best' }))
+      tray.setToolTip('SoniX')
+      tray.setContextMenu(
+        Menu.buildFromTemplate([
+          { label: 'Show SoniX', click: showWin },
+          { type: 'separator' },
+          { label: 'Play / Pause', click: () => cmd('toggle') },
+          { label: 'Next song', click: () => cmd('next') },
+          { label: 'Previous song', click: () => cmd('prev') },
+          { type: 'separator' },
+          {
+            label: 'Quit SoniX',
+            click: () => {
+              quitting = true
+              app.quit()
+            },
+          },
+        ])
+      )
+      tray.on('click', () => {
+        if (win.isVisible() && win.isFocused()) win.hide()
+        else showWin()
+      })
+    } catch (e) {
+      console.error('Tray failed:', e)
+    }
+  }
+
+  app.on('before-quit', () => {
+    quitting = true
+    discord.setActivity(null)
+    discord.teardown()
+  })
+
+  // Close button hides to the tray (installed app only, so dev restarts always really quit)
+  win.on('close', (e) => {
+    if (quitting || !app.isPackaged || !opts.closeToTray || !tray) return
+    e.preventDefault()
+    win.hide()
+    if (!balloonShown && process.platform === 'win32' && tray) {
+      balloonShown = true
+      try {
+        tray.displayBalloon({
+          title: 'SoniX is still running',
+          content: 'Music keeps playing. Right-click the tray icon to quit.',
+          iconType: 'info',
+        })
+      } catch {}
+    }
+  })
+
+  ipcMain.on('extras:options', (_e, o) => {
+    if (!o) return
+    opts.closeToTray = !!o.closeToTray
+    opts.notify = !!o.notify
+  })
+
+  ipcMain.on('extras:track', async (_e, info) => {
+    if (!info || !info.title) return
+    if (tray) tray.setToolTip(`${info.title}${info.artist ? ' — ' + info.artist : ''}`.slice(0, 120))
+    const away = !win.isVisible() || win.isMinimized() || !win.isFocused()
+    const key = `${info.title}|${info.artist}`
+    if (!opts.notify || !away || key === lastNotified || !Notification.isSupported()) return
+    lastNotified = key
+    let icon = null
+    if (/^https?:\/\//i.test(info.art || '')) {
+      try {
+        const ctl = new AbortController()
+        const t = setTimeout(() => ctl.abort(), 4000)
+        const r = await net.fetch(info.art, { signal: ctl.signal })
+        clearTimeout(t)
+        if (r.ok) icon = nativeImage.createFromBuffer(Buffer.from(await r.arrayBuffer()))
+      } catch {}
+    }
+    if (!icon || icon.isEmpty()) icon = appIcon
+    const n = new Notification({ title: info.title, body: info.artist || '', icon, silent: true })
+    n.on('click', showWin)
+    n.show()
+  })
+
+  ipcMain.on('discord:connect', (_e, clientId) => discord.setClient(clientId))
+  ipcMain.on('discord:activity', (_e, a) => discord.setActivity(buildActivity(a)))
+
+  // Lyric cards go to Pictures\SoniX Lyric Cards
+  ipcMain.handle('card:save', async (_e, bytes, name) => {
+    const dir = path.join(app.getPath('pictures'), 'SoniX Lyric Cards')
+    await fs.promises.mkdir(dir, { recursive: true })
+    const safe = String(name || 'lyric-card.png').replace(/[\\/:*?"<>|]/g, '').slice(0, 120) || 'lyric-card.png'
+    const file = path.join(dir, safe.endsWith('.png') ? safe : safe + '.png')
+    await fs.promises.writeFile(file, Buffer.from(bytes))
+    return file
+  })
+}
+
+module.exports = { earlySetup, setupExtras, DiscordPresence, buildActivity, encodeFrame }
