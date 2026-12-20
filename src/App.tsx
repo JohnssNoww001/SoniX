@@ -133,6 +133,21 @@ const Icon = ({ name, size = 15, filled = false, className }: { name: IconName; 
   )
 }
 
+// Eight-dot loading spinner (adapted from the Uiverse "dot-spinner", recolored to the active accent)
+const DotSpinner = ({ size = 26, className = '' }: { size?: number; className?: string }) => (
+  <span
+    className={'dot-spinner' + (className ? ' ' + className : '')}
+    style={{ '--uib-size': `${size}px` } as React.CSSProperties}
+    role="status"
+    aria-label="Loading"
+  >
+    {Array.from({ length: 8 }).map((_, i) => (
+      <span className="dot-spinner__dot" key={i} />
+    ))}
+  </span>
+)
+
+
 type Track = {
   id: string
   videoId?: string
@@ -1400,8 +1415,8 @@ function VolumeControl({
   )
 }
 
-// Shared "idle" spectrum array: keeping the same reference lets React skip re-renders while paused
 const IDLE_BARS: number[] = Array(28).fill(8)
+const SPECTRUM_SLOTS = IDLE_BARS.map((_, i) => i)
 
 type CoverCardProps = {
   t: Track
@@ -1458,23 +1473,11 @@ export default function App() {
 
   const [themeId, setThemeId] = useState<ThemeId>((savedPrefs.themeId as ThemeId) || 3)
 
-  // Theme-switch animation: a short frosted "veil" fades out while the new layout eases in
-  const [themeFx, setThemeFx] = useState(0)
-  const [veilOn, setVeilOn] = useState(false)
-  const firstThemeRef = useRef(true)
-  useLayoutEffect(() => {
-    if (firstThemeRef.current) {
-      firstThemeRef.current = false
-      return
-    }
-    setThemeFx((n) => n + 1)
-    setVeilOn(true)
-    const id = window.setTimeout(() => setVeilOn(false), 800)
-    return () => window.clearTimeout(id)
-  }, [themeId])
   const [query, setQuery] = useState('')
   const [searchFocused, setSearchFocused] = useState(false)
   const [searchModalOpen, setSearchModalOpen] = useState(false)
+  const [searching, setSearching] = useState(false)
+  const searchSeqRef = useRef(0)
   const [suggestions, setSuggestions] = useState<Track[]>([])
   const [recentSearches, setRecentSearches] = useState<string[]>(loadRecents)
 
@@ -1515,9 +1518,8 @@ export default function App() {
   const [playbackSpeed, setPlaybackSpeed] = useState<number>(savedPrefs.playbackSpeed ?? 1.0)
   const [preservePitch, setPreservePitch] = useState<boolean>(false)
 
-  // Real Beat-Reactive Spectrum Bars (28 bars) & Bass Pulse (0..1)
-  const [freqBars, setFreqBars] = useState<number[]>(() => Array(28).fill(8))
-  const [bassPulse, setBassPulse] = useState(0)
+  // Real Beat-Reactive Spectrum Bars (28 bars) & Bass Pulse (0..1).
+  // Painted straight to the DOM so the beat never re-renders the app.
   const [beatReactiveGlow, setBeatReactiveGlow] = useState(savedPrefs.beatReactiveGlow ?? true)
   const [beatBg, setBeatBg] = useState<boolean>(savedPrefs.beatBg ?? true)
   const [moodOn, setMoodOn] = useState<boolean>(savedPrefs.moodOn ?? false)
@@ -1578,6 +1580,33 @@ export default function App() {
   }, [libTracks, libQuery])
   const beatMapRef = useRef<{ onsets: Float32Array; stepSec: number } | null>(null)
   const pulseRef = useRef(0)
+  const stageRef = useRef<HTMLDivElement>(null)
+  const spectrumRef = useRef<HTMLDivElement>(null)
+  const progressRef = useRef(0)
+  const spectrumBarsRef = useRef<number[]>(IDLE_BARS)
+  const beatPrefsRef = useRef({ glow: beatReactiveGlow, bg: beatBg, artBounce: artBounceEnabled })
+  beatPrefsRef.current = { glow: beatReactiveGlow, bg: beatBg, artBounce: artBounceEnabled }
+
+  const syncBeatVars = (pulse: number) => {
+    const el = stageRef.current
+    if (!el) return
+    const prefs = beatPrefsRef.current
+    el.style.setProperty('--beat', prefs.glow ? pulse.toFixed(3) : '0')
+    el.style.setProperty('--beat-bg', prefs.bg ? pulse.toFixed(3) : '0')
+    el.style.setProperty('--bounce', prefs.artBounce ? pulse.toFixed(3) : '0')
+  }
+
+  const paintSpectrum = (bars: number[]) => {
+    const el = spectrumRef.current
+    if (!el) return
+    const prog = progressRef.current
+    for (let i = 0; i < el.children.length; i++) {
+      const bar = el.children[i] as HTMLElement
+      bar.style.height = `${bars[i] ?? 8}px`
+      bar.classList.toggle('on', i / 28 <= prog)
+    }
+  }
+
   // Crossfade: outgoing tail audio element + latest settings for the 60fps loop
   const fadeAudioRef = useRef<HTMLAudioElement | null>(null)
   const fadeTimerRef = useRef<number | null>(null)
@@ -2037,10 +2066,18 @@ export default function App() {
   const displayTrack = playingTrack ?? results[focusIdx]
   const totalDur = duration > 0 ? duration : displayTrack?.dur || 200
   const progress = Math.min(1, Math.max(0, time / Math.max(1, totalDur)))
+  progressRef.current = progress
   const effectiveVol = muted ? 0 : volume
   effectiveVolRef.current = effectiveVol
   const isSidebarShown = themeId !== 4 && themeId !== 9 && sidebarVisible
   const sbClass = isSidebarShown ? '' : ' no-sidebar'
+  const hudToolsActive =
+    fxOpen ||
+    dspPreset !== 'normal' ||
+    downloadingTrack ||
+    sleepRemaining !== null ||
+    searchModalOpen ||
+    libOpen
 
   useEffect(() => {
     const timer = setInterval(() => setNowDate(new Date()), 10000)
@@ -2181,13 +2218,20 @@ export default function App() {
     }
   }, [playingTrack?.id, playingTrack?.src])
 
-  // Main 60fps Loop: Updates Song Time + Authentic Beat-Synced Spectrum Bars & Bass Thump
+  // Main animation loop: keeps crossfade + beat-reactive glows/spectrum moving every frame, while
+  // only the clock/progress React state refreshes ~8 times/sec. The heavy visual effects are
+  // written straight to the DOM, so playback no longer re-renders the whole UI 24 times a second
+  // and switching themes mid-song stays instant.
   useEffect(() => {
     let id = 0
+    let lastTimePush = 0
+    let lastVisPush = 0
 
     const tick = () => {
+      const now = performance.now()
       const a = audioRef.current
-      if (a) {
+      if (a && now - lastTimePush >= 120) {
+        lastTimePush = now
         setTime(a.currentTime)
         if (a.duration && Number.isFinite(a.duration)) {
           setDuration((p) => (p === a.duration ? p : a.duration))
@@ -2232,24 +2276,29 @@ export default function App() {
           pulseRef.current = Math.max(0, pulseRef.current * 0.88 - 0.005)
         }
 
-        const currentPulse = pulseRef.current
+        if (now - lastVisPush >= 42) {
+          lastVisPush = now
+          const currentPulse = pulseRef.current
 
-        // Generate 28 spectrum bars with wave + kick dynamics
-        const bars: number[] = []
-        for (let i = 0; i < 28; i++) {
-          const freqOffset = i * 0.28
-          const wave = Math.sin(curTime * 12 + freqOffset) * 0.25 + 0.5
-          const dynamicHeight = Math.round(
-            (wave * 0.45 + (i < 10 ? currentPulse * 0.75 * (1 + boost) : currentPulse * 0.25)) * 48
-          )
-          bars.push(Math.max(6, Math.min(52, dynamicHeight)))
+          // Generate 28 spectrum bars with wave + kick dynamics
+          const bars: number[] = []
+          for (let i = 0; i < 28; i++) {
+            const freqOffset = i * 0.28
+            const wave = Math.sin(curTime * 12 + freqOffset) * 0.25 + 0.5
+            const dynamicHeight = Math.round(
+              (wave * 0.45 + (i < 10 ? currentPulse * 0.75 * (1 + boost) : currentPulse * 0.25)) * 48
+            )
+            bars.push(Math.max(6, Math.min(52, dynamicHeight)))
+          }
+          spectrumBarsRef.current = bars
+          syncBeatVars(currentPulse)
+          paintSpectrum(bars)
         }
-        setFreqBars(bars)
-        setBassPulse(currentPulse)
-      } else {
+      } else if (pulseRef.current !== 0) {
         pulseRef.current = 0
-        setBassPulse(0)
-        setFreqBars(IDLE_BARS)
+        spectrumBarsRef.current = IDLE_BARS
+        syncBeatVars(0)
+        paintSpectrum(IDLE_BARS)
       }
 
       id = requestAnimationFrame(tick)
@@ -2257,6 +2306,16 @@ export default function App() {
     id = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(id)
   }, [playing, bassGain])
+
+  // Apply the visualizer CSS variables immediately when their Settings toggles change
+  useEffect(() => {
+    syncBeatVars(playing ? pulseRef.current : 0)
+  }, [beatReactiveGlow, beatBg, artBounceEnabled, playing])
+
+  // Keep the spectrum in sync when it mounts (Theme 6) or the user seeks while paused
+  useEffect(() => {
+    paintSpectrum(playing ? spectrumBarsRef.current : IDLE_BARS)
+  }, [themeId, lyricsMode, playing, progress])
 
   useEffect(() => {
     const initialQuery = recentSearches[0] || 'Kordhell Murder In My Mind'
@@ -2353,15 +2412,18 @@ export default function App() {
   async function runSearch(q: string, isInitial = false) {
     const trimmed = q.trim()
     if (!trimmed) return
+    const seq = ++searchSeqRef.current
     setSuggestions([])
     setSearchFocused(false)
     setSidebarTab('queue')
+    setSearching(true)
     setMsg('Searching YouTube Music…')
 
     setRecentSearches((prev) => [trimmed, ...prev.filter((item) => item.toLowerCase() !== trimmed.toLowerCase())].slice(0, 8))
 
     try {
       const list = await searchCatalog(trimmed)
+      if (seq !== searchSeqRef.current) return
       setResults(list)
       setFocusIdx(0)
       if (!isInitial) {
@@ -2373,7 +2435,10 @@ export default function App() {
       }
       setMsg(list.length ? '' : 'No songs found.')
     } catch {
+      if (seq !== searchSeqRef.current) return
       setMsg('Search failed — check connection.')
+    } finally {
+      if (seq === searchSeqRef.current) setSearching(false)
     }
   }
 
@@ -3194,8 +3259,6 @@ export default function App() {
     '--accent': activeAccent,
     '--text': activeText,
     '--accent-fg': activeFg,
-    '--beat': beatReactiveGlow ? bassPulse.toFixed(3) : '0',
-    '--beat-bg': beatBg ? bassPulse.toFixed(3) : '0',
     '--glow-k': glowK.toFixed(2),
     ...(clockFont ? { '--clock-font': clockFont } : {}),
   } as React.CSSProperties
@@ -3572,10 +3635,10 @@ export default function App() {
 
   return (
     <div
+      ref={stageRef}
       className={
         `stage theme-${themeId}` +
         (isDraggingOver ? ' drag-over' : '') +
-        (themeFx > 0 ? (themeFx % 2 ? ' tsw-a' : ' tsw-b') : '') +
         (clockFont ? ' clock-font-override' : '') +
         (idle ? ' idle' : '')
       }
@@ -3627,8 +3690,6 @@ export default function App() {
           e.target.value = ''
         }}
       />
-
-      {veilOn && <div key={themeFx} className="theme-veil" />}
 
       {/* Sleek Frameless Drag Region & Window Controls Bar */}
       <div className="frameless-drag-bar">
@@ -3728,11 +3789,32 @@ export default function App() {
             onKeyDown={(e) => e.key === 'Enter' && runSearch(query)}
             onBlur={() => setTimeout(() => setSearchFocused(false), 220)}
           />
-          <button className="hud-svg-btn search-go" onClick={() => runSearch(query)} title="Search (Enter)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="7" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg></button>
+          <button
+            className={'hud-svg-btn search-go' + (searching ? ' is-loading' : '')}
+            onClick={() => runSearch(query)}
+            title={searching ? 'Searching…' : 'Search (Enter)'}
+            disabled={searching}
+          >
+            {searching ? (
+              <DotSpinner size={20} />
+            ) : (
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="7" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>
+            )}
+          </button>
+
+          {searching && <span className="search-progress" aria-hidden="true" />}
 
           {searchFocused && !searchModalOpen && (
             <div className="sug-dropdown">
-              {suggestions.length > 0 ? (
+              {searching ? (
+                <div className="search-loading">
+                  <DotSpinner size={30} />
+                  <div className="search-loading-text">
+                    <b>Searching YouTube Music…</b>
+                    <span>Looking for “{query.trim() || 'music'}”</span>
+                  </div>
+                </div>
+              ) : suggestions.length > 0 ? (
                 suggestions.map((s) => (
                   <div
                     key={s.id}
@@ -3934,43 +4016,48 @@ export default function App() {
               exit={{ scale: 0.92, y: 20 }}
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="sm-header">
-                <div>
-                  <div className="sm-title title-with-icon"><Icon name="gear" size={17} /> SoniX Settings & Updater</div>
-                  <div className="sm-sub">Style, Audio Engine, Offline Library & Software Updates</div>
+              <div className="sm-header settings-head">
+                <div className="sm-head-left">
+                  <span className="sm-badge">
+                    <Icon name="gear" size={19} />
+                  </span>
+                  <div>
+                    <div className="sm-title">SoniX Settings <span className="sm-title-accent">&amp; Updater</span></div>
+                    <div className="sm-sub">Style, Audio Engine, Offline Library &amp; Software Updates</div>
+                  </div>
                 </div>
-                <button className="top-pill icon-pill" onClick={() => setSettingsOpen(false)} title="Close (Esc)">
+                <button className="top-pill icon-pill sm-close" onClick={() => setSettingsOpen(false)} title="Close (Esc)">
                   <Icon name="x" size={14} />
                 </button>
               </div>
 
               <div className="settings-tabs">
                 <button
-                  className={'top-pill' + (settingsTab === 'general' ? ' active' : '')}
+                  className={'settings-tab' + (settingsTab === 'general' ? ' active' : '')}
                   onClick={() => setSettingsTab('general')}
                 >
                   <Icon name="sparkles" size={13} /> General
                 </button>
                 <button
-                  className={'top-pill' + (settingsTab === 'style' ? ' active' : '')}
+                  className={'settings-tab' + (settingsTab === 'style' ? ' active' : '')}
                   onClick={() => setSettingsTab('style')}
                 >
                   <Icon name="palette" size={13} /> Style
                 </button>
                 <button
-                  className={'top-pill' + (settingsTab === 'system' ? ' active' : '')}
+                  className={'settings-tab' + (settingsTab === 'system' ? ' active' : '')}
                   onClick={() => setSettingsTab('system')}
                 >
                   <Icon name="sliders" size={13} /> System
                 </button>
                 <button
-                  className={'top-pill' + (settingsTab === 'storage' ? ' active' : '')}
+                  className={'settings-tab' + (settingsTab === 'storage' ? ' active' : '')}
                   onClick={() => setSettingsTab('storage')}
                 >
                   <Icon name="folder" size={13} /> Storage
                 </button>
                 <button
-                  className={'top-pill' + (settingsTab === 'updates' ? ' active' : '')}
+                  className={'settings-tab' + (settingsTab === 'updates' ? ' active' : '')}
                   onClick={() => {
                     setSettingsTab('updates')
                     if (updateStatus === 'idle') checkForGitHubUpdates()
@@ -3982,6 +4069,7 @@ export default function App() {
 
               {settingsTab === 'general' && (
                 <div className="settings-body">
+                  <div className="set-section-label"><span>Playback &amp; Atmosphere</span></div>
                   <label className="set-toggle-row">
                     <div>
                       <div className="st-name title-with-icon"><Icon name="radio" size={14} /> Endless YouTube Music Auto-Radio</div>
@@ -4068,6 +4156,7 @@ export default function App() {
 
                   {window.sonix && (
                     <>
+                      <div className="set-section-label"><span>Windows &amp; Discord</span></div>
                       <label className="set-toggle-row">
                         <div>
                           <div className="st-name title-with-icon"><Icon name="bell" size={14} /> Song-Change Notifications</div>
@@ -4109,24 +4198,30 @@ export default function App() {
                     </>
                   )}
 
-                  <div className="set-actions-row">
-                    <button className="top-pill active" onClick={() => fileInputRef.current?.click()}>
-                      Load Custom Audio / Video Loop
-                    </button>
-                    {customVideoUrl && (
-                      <button
-                        className="top-pill"
-                        onClick={() => {
-                          setCustomVideoUrl(null)
-                          showToast('Restored official YouTube Music video background.')
-                        }}
-                      >
-                        Reset Custom Video Loop
+                  <div className="storage-box">
+                    <div className="st-name title-with-icon"><Icon name="globe" size={14} /> Stage Background &amp; Shortcuts</div>
+                    <div className="st-desc">
+                      Use your own audio or video loop behind the player, or open the keyboard cheat sheet.
+                    </div>
+                    <div className="set-actions-row" style={{ marginTop: 10 }}>
+                      <button className="top-pill active" onClick={() => fileInputRef.current?.click()}>
+                        Load Custom Audio / Video Loop
                       </button>
-                    )}
-                    <button className="top-pill" onClick={() => setHelpOpen(true)}>
-                      <Icon name="help" size={13} /> Keyboard Shortcuts
-                    </button>
+                      {customVideoUrl && (
+                        <button
+                          className="top-pill"
+                          onClick={() => {
+                            setCustomVideoUrl(null)
+                            showToast('Restored official YouTube Music video background.')
+                          }}
+                        >
+                          Reset Custom Video Loop
+                        </button>
+                      )}
+                      <button className="top-pill" onClick={() => setHelpOpen(true)}>
+                        <Icon name="help" size={13} /> Keyboard Shortcuts
+                      </button>
+                    </div>
                   </div>
                 </div>
               )}
@@ -4136,7 +4231,7 @@ export default function App() {
                   <div className="storage-box">
                     <div className="sec-head">
                       <div>
-                        <div className="st-name">Accent Color &amp; Moods</div>
+                        <div className="st-name title-with-icon"><Icon name="palette" size={14} /> Accent Color &amp; Moods</div>
                         <div className="st-desc">
                           Pick your own accent, let the time of day set the mood, or use each theme's own colors.
                         </div>
@@ -4202,7 +4297,7 @@ export default function App() {
                   </div>
 
                   <div className="storage-box">
-                    <div className="st-name">Glow &amp; Clock</div>
+                    <div className="st-name title-with-icon"><Icon name="sparkles" size={14} /> Glow &amp; Clock</div>
                     <div className="set-slider-row">
                       <span className="set-label">Glow strength</span>
                       <input
@@ -4233,7 +4328,7 @@ export default function App() {
                   </div>
 
                   <div className="storage-box">
-                    <div className="st-name">Saved Style Presets</div>
+                    <div className="st-name title-with-icon"><Icon name="save" size={14} /> Saved Style Presets</div>
                     <div className="st-desc">
                       Save the accent, glow and clock font above as a named preset you can switch back to any time.
                     </div>
@@ -4294,6 +4389,7 @@ export default function App() {
 
               {settingsTab === 'system' && (
                 <div className="settings-body">
+                  <div className="set-section-label"><span>Windows &amp; Hotkeys</span></div>
                   <label className="set-toggle-row">
                     <div>
                       <div className="st-name title-with-icon"><Icon name="monitor" size={14} /> Start with Windows</div>
@@ -4327,6 +4423,7 @@ export default function App() {
                     <input type="checkbox" checked={hotkeysOn} onChange={(e) => setHotkeysOn(e.target.checked)} />
                   </label>
 
+                  <div className="set-section-label"><span>Overlay &amp; Playback</span></div>
                   <div className="storage-box">
                     <div className="sec-head">
                       <div>
@@ -4391,6 +4488,7 @@ export default function App() {
                     </div>
                   </div>
 
+                  <div className="set-section-label"><span>Data &amp; Backup</span></div>
                   <div className="storage-box">
                     <div className="st-name title-with-icon"><Icon name="save" size={14} /> Backup &amp; Restore</div>
                     <div className="st-desc">
@@ -4408,7 +4506,7 @@ export default function App() {
                   </div>
 
                   <div className="storage-box set-danger-box">
-                    <div className="st-name">Reset Everything</div>
+                    <div className="st-name title-with-icon"><Icon name="trash" size={14} /> Reset Everything</div>
                     <div className="st-desc">
                       Erase all SoniX data saved in this app (likes, playlists, settings, styles, custom lyrics and
                       library folders). Your music files on disk are never touched.
@@ -4436,7 +4534,8 @@ export default function App() {
               {settingsTab === 'storage' && (
                 <div className="settings-body">
                   <div className="storage-box">
-                    <div className="st-name">Offline Audio Library Location</div>
+                    <div className="st-name title-with-icon"><Icon name="folder" size={14} /> Offline Audio Library Location</div>
+                    <div className="st-desc">Downloaded songs and offline audio files are saved in this folder on your PC.</div>
                     <code className="storage-path">{downloadsFolder}</code>
                     <div className="set-actions-row" style={{ marginTop: 10 }}>
                       <button className="top-pill active" onClick={() => sendWindowCmd('open-downloads')}>
@@ -4487,7 +4586,7 @@ export default function App() {
                     </div>
                   </div>
 
-                  <div className="storage-box">
+                  <div className="storage-box update-status-box">
                     {updateStatus === 'checking' && (
                       <div className="title-with-icon"><Icon name="refresh" size={14} /> Checking GitHub Releases for {ghRepo}…</div>
                     )}
@@ -4528,6 +4627,11 @@ export default function App() {
                   </div>
                 </div>
               )}
+
+              <div className="settings-foot">
+                <span className="settings-foot-brand"><i /> SoniX v{APP_VERSION}</span>
+                <span>Changes are saved automatically on this PC.</span>
+              </div>
             </motion.div>
           </motion.div>
         )}
@@ -4554,10 +4658,26 @@ export default function App() {
                   if (e.key === 'Escape') setSearchModalOpen(false)
                 }}
               />
-              <button className="top-pill" onClick={() => runSearch(query)}>Search All</button>
+              <button className="top-pill active" onClick={() => runSearch(query)} disabled={searching}>
+                {searching ? (
+                  <>
+                    <DotSpinner size={14} /> Searching…
+                  </>
+                ) : (
+                  'Search All'
+                )}
+              </button>
               <button className="top-pill" onClick={() => setSearchModalOpen(false)}><Icon name="x" size={14} /></button>
             </div>
-            {suggestions.length > 0 ? (
+            {searching ? (
+              <div className="search-loading fsm-loading">
+                <DotSpinner size={34} />
+                <div className="search-loading-text">
+                  <b>Searching YouTube Music…</b>
+                  <span>Looking for “{query.trim() || 'music'}”</span>
+                </div>
+              </div>
+            ) : suggestions.length > 0 ? (
               <div className="fsm-suggestions">
                 {suggestions.map((s) => (
                   <div
@@ -5195,7 +5315,12 @@ export default function App() {
               {sidebarTab === 'queue' && results.length > 1 && (
                 <div className="sb-hint">Drag rows to reorder the queue. Right-click for more options.</div>
               )}
-              {sidebarTab === 'queue' && msg && <div className="sb-msg">{msg}</div>}
+              {sidebarTab === 'queue' && msg && (
+                <div className={'sb-msg' + (searching ? ' searching' : '')}>
+                  {searching && <DotSpinner size={18} />}
+                  <span>{msg}</span>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -5205,10 +5330,7 @@ export default function App() {
       {(themeId === 1 || themeId === 2) && (
         <>
           {!lyricsMode ? (
-            <div
-              className={'flow' + sbClass}
-              style={{ '--bounce': artBounceEnabled ? bassPulse.toFixed(3) : '0' } as React.CSSProperties}
-            >
+            <div className={'flow' + sbClass}>
               {results.map((t, i) => {
                 const d = i - focusIdx
                 if (Math.abs(d) > 4) return null
@@ -5357,11 +5479,7 @@ export default function App() {
                   <Icon name={muted ? 'mute' : 'volume'} size={16} />
                 </button>
 
-                <div
-                  className="dial-art-wrap"
-                  onClick={togglePlay}
-                  style={{ transform: artBounceEnabled ? `scale(${1 + bassPulse * 0.02})` : 'none' }}
-                >
+                <div className="dial-art-wrap" onClick={togglePlay}>
                   <img
                     key={displayTrack?.id || 'dial-art'}
                     src={getArtworkUrl(displayTrack)}
@@ -5503,6 +5621,7 @@ export default function App() {
 
                   {/* 28-Bar Real Web Audio FFT Spectrum Analyzer */}
                   <div
+                    ref={spectrumRef}
                     className="cyber-spectrum"
                     onClick={(e) => {
                       const rect = e.currentTarget.getBoundingClientRect()
@@ -5510,16 +5629,9 @@ export default function App() {
                     }}
                     title="Click anywhere on spectrum to seek"
                   >
-                    {freqBars.map((barHeight, idx) => {
-                      const played = idx / 28 <= progress
-                      return (
-                        <span
-                          key={idx}
-                          className={'spec-bar' + (played ? ' on' : '')}
-                          style={{ height: `${playing ? barHeight : 8}px` }}
-                        />
-                      )
-                    })}
+                    {SPECTRUM_SLOTS.map((idx) => (
+                      <span key={idx} className="spec-bar" />
+                    ))}
                   </div>
 
                   <div className="cyber-times">
@@ -5737,60 +5849,72 @@ export default function App() {
                 />
               ))}
             </div>
-            <div className="hud-mini-icons">
+            <div className={'hud-tools' + (hudToolsActive ? ' has-active' : '')}>
               <button
-                className={'hud-svg-btn' + (dspPreset !== 'normal' ? ' active pill' : '')}
-                onClick={() => setFxOpen(!fxOpen)}
-                title="Audio Effects (Slowed + Reverb / Bass Boost)"
+                type="button"
+                className="hud-tools-trigger"
+                title="Quick tools"
+                aria-label="Quick tools"
+                aria-haspopup="true"
               >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="4" y1="21" x2="4" y2="14" /><line x1="4" y1="10" x2="4" y2="3" /><line x1="12" y1="21" x2="12" y2="12" /><line x1="12" y1="8" x2="12" y2="3" /><line x1="20" y1="21" x2="20" y2="16" /><line x1="20" y1="12" x2="20" y2="3" /><line x1="1" y1="14" x2="7" y2="14" /><line x1="9" y1="8" x2="15" y2="8" /><line x1="17" y1="16" x2="23" y2="16" /></svg>
-                {dspPreset !== 'normal' && <span>{dspPreset}</span>}
+                <Icon name="more" size={16} />
+                {hudToolsActive && <span className="hud-tools-dot" />}
               </button>
-              <button
-                className="hud-svg-btn"
-                onClick={() => fetchRadioMixForCurrent(false)}
-                title="Add Endless Radio Mix for Current Song"
-              >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="2" /><path d="M16.2 7.8a6 6 0 0 1 0 8.4" /><path d="M7.8 16.2a6 6 0 0 1 0-8.4" /><path d="M19.1 4.9a10 10 0 0 1 0 14.2" /><path d="M4.9 19.1a10 10 0 0 1 0-14.2" /></svg>
-              </button>
-              <button
-                className={'hud-svg-btn' + (downloadingTrack ? ' active' : '')}
-                onClick={downloadCurrentTrack}
-                title="Save Song to Offline Library"
-              >
-                {downloadingTrack ? <span className="play-spinner" /> : (
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
-                )}
-              </button>
-              <button
-                className={'hud-svg-btn' + (sleepRemaining !== null ? ' active pill' : '')}
-                onClick={cycleSleepTimer}
-                title="Sleep Timer (Click to cycle: 15m -> 30m -> 60m -> Off)"
-              >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><polyline points="12 7 12 12 15 14" /></svg>
-                {sleepRemaining !== null && <span>{`${Math.ceil(sleepRemaining / 60)}m`}</span>}
-              </button>
-              <button
-                className={'hud-svg-btn' + (searchModalOpen ? ' active' : '')}
-                onClick={() => setSearchModalOpen(!searchModalOpen)}
-                title="Search Songs (/ or Ctrl+F)"
-              >
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="7" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>
-              </button>
-              {window.sonix && (
+              <div className="hud-tools-tray" role="toolbar" aria-label="Quick tools">
                 <button
-                  className={'hud-svg-btn' + (libOpen ? ' active' : '')}
-                  onClick={() => setLibOpen(!libOpen)}
-                  title="Music Library (Ctrl+L)"
+                  className={'hud-svg-btn' + (dspPreset !== 'normal' ? ' active pill' : '')}
+                  onClick={() => setFxOpen(!fxOpen)}
+                  title="Audio Effects (Slowed + Reverb / Bass Boost)"
                 >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-                  </svg>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="4" y1="21" x2="4" y2="14" /><line x1="4" y1="10" x2="4" y2="3" /><line x1="12" y1="21" x2="12" y2="12" /><line x1="12" y1="8" x2="12" y2="3" /><line x1="20" y1="21" x2="20" y2="16" /><line x1="20" y1="12" x2="20" y2="3" /><line x1="1" y1="14" x2="7" y2="14" /><line x1="9" y1="8" x2="15" y2="8" /><line x1="17" y1="16" x2="23" y2="16" /></svg>
+                  {dspPreset !== 'normal' && <span>{dspPreset}</span>}
                 </button>
-              )}
-              <button className="hud-svg-btn" onClick={() => setSettingsOpen(true)} title="Settings & Updates">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" /></svg>
-              </button>
+                <button
+                  className="hud-svg-btn"
+                  onClick={() => fetchRadioMixForCurrent(false)}
+                  title="Add Endless Radio Mix for Current Song"
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="2" /><path d="M16.2 7.8a6 6 0 0 1 0 8.4" /><path d="M7.8 16.2a6 6 0 0 1 0-8.4" /><path d="M19.1 4.9a10 10 0 0 1 0 14.2" /><path d="M4.9 19.1a10 10 0 0 1 0-14.2" /></svg>
+                </button>
+                <button
+                  className={'hud-svg-btn' + (downloadingTrack ? ' active' : '')}
+                  onClick={downloadCurrentTrack}
+                  title="Save Song to Offline Library"
+                >
+                  {downloadingTrack ? <span className="play-spinner" /> : (
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
+                  )}
+                </button>
+                <button
+                  className={'hud-svg-btn' + (sleepRemaining !== null ? ' active pill' : '')}
+                  onClick={cycleSleepTimer}
+                  title="Sleep Timer (Click to cycle: 15m -> 30m -> 60m -> Off)"
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><polyline points="12 7 12 12 15 14" /></svg>
+                  {sleepRemaining !== null && <span>{`${Math.ceil(sleepRemaining / 60)}m`}</span>}
+                </button>
+                <button
+                  className={'hud-svg-btn' + (searchModalOpen ? ' active' : '')}
+                  onClick={() => setSearchModalOpen(!searchModalOpen)}
+                  title="Search Songs (/ or Ctrl+F)"
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="7" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>
+                </button>
+                {window.sonix && (
+                  <button
+                    className={'hud-svg-btn' + (libOpen ? ' active' : '')}
+                    onClick={() => setLibOpen(!libOpen)}
+                    title="Music Library (Ctrl+L)"
+                  >
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+                    </svg>
+                  </button>
+                )}
+                <button className="hud-svg-btn" onClick={() => setSettingsOpen(true)} title="Settings & Updates">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" /></svg>
+                </button>
+              </div>
             </div>
           </div>
 
