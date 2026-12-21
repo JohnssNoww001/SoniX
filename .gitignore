@@ -5,5 +5,6 @@ downloads/
 .npm-cache/
 .eb-cache/
 .tmp/
+.npmrc
 *.log
 electron/yt-dlp.exe
