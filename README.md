@@ -18,6 +18,18 @@
 
 ---
 
+## 📸 Screenshots
+
+<img src="screenshots/player.jpg" alt="SoniX player — Neon Cyber Deck theme" />
+
+| Karaoke lyrics             | Settings                   |
+| :------------------------: | :------------------------: |
+| <img src="screenshots/lyrics.jpg" alt="Focus-style synced lyrics" /> | <img src="screenshots/settings.jpg" alt="Settings panel" /> |
+
+*Only one of SoniX's nine theme layouts is shown here — switch themes in-app and find your favorite.*
+
+---
+
 ## ✨ Features
 
 ### 🎧 Playback & Library
