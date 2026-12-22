@@ -148,6 +148,23 @@ const DotSpinner = ({ size = 26, className = '' }: { size?: number; className?: 
 )
 
 
+// A-B loop transport button (shared by every theme's transport bar)
+const AbLoopButton = ({ abLoop, onCycle }: { abLoop: { a: number | null; b: number | null }; onCycle: () => void }) => (
+  <button
+    className={'ib-ctl queue-mode-btn' + (abLoop.b !== null ? ' active' : abLoop.a !== null ? ' half-active' : '')}
+    onClick={onCycle}
+    title={
+      abLoop.a === null
+        ? 'A-B Loop: click to set the loop start (A)'
+        : abLoop.b === null
+          ? 'A-B Loop: click at the loop end (B)'
+          : `A-B Loop: ${fmtPad(abLoop.a)} → ${fmtPad(abLoop.b)} (click to clear)`
+    }
+  >
+    <span className="ab-tag">A·B</span>
+  </button>
+)
+
 type Track = {
   id: string
   videoId?: string
@@ -1546,6 +1563,10 @@ export default function App() {
   const [muted, setMuted] = useState(false)
   const [shuffle, setShuffle] = useState(savedPrefs.shuffle ?? false)
   const [repeatMode, setRepeatMode] = useState<'off' | 'all' | 'one'>(savedPrefs.repeatMode ?? 'off')
+  // A-B loop: press once to mark the loop start (A), again at the loop end (B) to engage, once more to clear
+  const [abLoop, setAbLoop] = useState<{ a: number | null; b: number | null }>({ a: null, b: null })
+  const abLoopRef = useRef(abLoop)
+  abLoopRef.current = abLoop
   const [autoRadio, setAutoRadio] = useState(savedPrefs.autoRadio ?? true)
 
   // Real-Time DSP Audio Studio state (Slowed+Reverb, Phonk Bass Boost, Nightcore)
@@ -2200,6 +2221,8 @@ export default function App() {
         setSearchModalOpen((o) => !o)
       } else if (plain && e.key.toLowerCase() === 'l') {
         setLyricsMode((o) => !o)
+      } else if (plain && e.key.toLowerCase() === 'a') {
+        cycleAbLoop()
       } else if (plain && e.key.toLowerCase() === 'm') {
         toggleMute()
       } else if (plain && e.key === '?') {
@@ -2290,6 +2313,16 @@ export default function App() {
         setTime(a.currentTime)
         if (a.duration && Number.isFinite(a.duration)) {
           setDuration((p) => (p === a.duration ? p : a.duration))
+        }
+      }
+
+      // A-B loop: jump back to A as soon as playback reaches B
+      if (a && playing && !crossfadingRef.current) {
+        const ab = abLoopRef.current
+        if (ab.a !== null && ab.b !== null && a.currentTime >= ab.b) {
+          try {
+            a.currentTime = ab.a
+          } catch {}
         }
       }
 
@@ -2610,6 +2643,7 @@ export default function App() {
     }
     if (!xfade) stopFadeTail()
     setSuggestions([])
+    if (abLoop.a !== null || abLoop.b !== null) setAbLoop({ a: null, b: null })
     const targetIdx = typeof idx === 'number' ? idx : results.findIndex((r) => r.id === t.id)
     if (targetIdx !== -1) setFocusIdx(targetIdx)
     setPlayingTrack(t)
@@ -2885,6 +2919,27 @@ export default function App() {
 
   function cycleRepeatMode() {
     setRepeatMode((prev) => (prev === 'off' ? 'all' : prev === 'all' ? 'one' : 'off'))
+  }
+
+  function cycleAbLoop() {
+    const a = audioRef.current
+    if (!a) return
+    setAbLoop((cur) => {
+      if (cur.a === null) {
+        showToast(`Loop start A set at ${fmtPad(a.currentTime)}`)
+        return { a: a.currentTime, b: null }
+      }
+      if (cur.b === null) {
+        if (a.currentTime <= cur.a + 0.5) {
+          showToast('Loop end must come after the start — A cleared')
+          return { a: null, b: null }
+        }
+        showToast(`Looping ${fmtPad(cur.a)} → ${fmtPad(a.currentTime)}`)
+        return { a: cur.a, b: a.currentTime }
+      }
+      showToast('A-B loop cleared')
+      return { a: null, b: null }
+    })
   }
 
   function cycleSleepTimer() {
@@ -6134,6 +6189,7 @@ export default function App() {
               >
                 <RepeatIcon mode={repeatMode} size={15} />
               </button>
+              <AbLoopButton abLoop={abLoop} onCycle={cycleAbLoop} />
               <button className="ib-ctl" onClick={playPrev} title="Previous">
                 <PrevIcon size={16} />
               </button>
@@ -6223,6 +6279,7 @@ export default function App() {
                   >
                     <RepeatIcon mode={repeatMode} size={14} />
                   </button>
+                  <AbLoopButton abLoop={abLoop} onCycle={cycleAbLoop} />
                   <button
                     className={'ib-ctl heart-toggle' + (likedIds[displayTrack?.id || ''] ? ' liked-txt' : '')}
                     onClick={() => toggleLike(displayTrack)}
@@ -6431,6 +6488,7 @@ export default function App() {
                 >
                   <RepeatIcon mode={repeatMode} size={14} />
                 </button>
+                <AbLoopButton abLoop={abLoop} onCycle={cycleAbLoop} />
               </div>
 
               <div className="cc-footer-icons">
@@ -6592,6 +6650,7 @@ export default function App() {
                     ['↑ / ↓', 'Volume up / down'],
                     ['M', 'Mute or unmute'],
                     ['L', 'Toggle the lyrics stage'],
+                    ['A', 'Set, engage or clear the A-B loop'],
                     ['/', 'Open or close search'],
                     ['Ctrl + F', 'Open or close search'],
                     ['Ctrl + L', 'Open your Music Library'],

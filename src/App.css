@@ -1430,6 +1430,18 @@ html, body, #root {
   transform: translateY(-1px);
 }
 
+/* A-B loop button: text badge instead of an icon; dimmer while only A is set */
+.ab-tag {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  line-height: 1;
+}
+.queue-mode-btn.half-active {
+  color: color-mix(in srgb, var(--accent) 65%, #fff) !important;
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent) !important;
+}
+
 /* Spinner during audio loading */
 .play-spinner {
   display: inline-block;
