@@ -746,6 +746,44 @@ type ResumeData = { track: Track; results: Track[]; focusIdx: number; time: numb
 const LS_PLAYLISTS = 'ibaila-playlists'
 const LS_STYLE = 'ibaila-style'
 const LS_CUSTOM_LRC = 'ibaila-custom-lrc'
+const LS_PLAY_STATS = 'ibaila-play-stats'
+
+// ── Play history & counts. Snapshots keep enough of the Track to be replayable after a restart
+// (lib and YouTube src are stable URLs; blob: URLs die with the session, so they are dropped). ──
+type PlayStats = { plays: Record<string, { n: number; last: number }>; recent: Track[] }
+
+function sanitizeSnapshot(t: Track): Track {
+  const drop = (v?: string) => !!v && v.startsWith('blob:')
+  const big = (v?: string) => !!v && v.length > 4096
+  return {
+    ...t,
+    art: drop(t.art) || big(t.art) ? '' : t.art,
+    src: drop(t.src) ? '' : t.src,
+    vidSrc: drop(t.vidSrc) ? '' : t.vidSrc,
+  }
+}
+
+function loadPlayStats(): PlayStats {
+  try {
+    const raw = localStorage.getItem(LS_PLAY_STATS)
+    const s = raw ? JSON.parse(raw) : null
+    const plays: PlayStats['plays'] = {}
+    if (s && typeof s.plays === 'object' && s.plays) {
+      for (const [id, e] of Object.entries<any>(s.plays)) {
+        if (id && e && typeof e.n === 'number' && e.n > 0) plays[id] = { n: e.n, last: typeof e.last === 'number' ? e.last : 0 }
+      }
+    }
+    const recent: Track[] = Array.isArray(s?.recent)
+      ? s.recent
+          .filter((t: any) => t && typeof t.id === 'string' && typeof t.title === 'string' && typeof t.src === 'string')
+          .map((t: any) => sanitizeSnapshot(t as Track))
+          .slice(0, 60)
+      : []
+    return { plays, recent }
+  } catch {
+    return { plays: {}, recent: [] }
+  }
+}
 
 function loadPlaylists(): Playlist[] {
   try {
@@ -1533,8 +1571,10 @@ export default function App() {
   const [libTracks, setLibTracks] = useState<LibTrack[]>([])
   const [libScan, setLibScan] = useState<{ done: number; total: number } | null>(null)
   const [libQuery, setLibQuery] = useState('')
-  const [libTab, setLibTab] = useState<'songs' | 'playlists' | 'favorites'>('songs')
+  const [libTab, setLibTab] = useState<'songs' | 'playlists' | 'favorites' | 'history'>('songs')
   const [playlists, setPlaylists] = useState<Playlist[]>(loadPlaylists)
+  const [playStats, setPlayStats] = useState<PlayStats>(loadPlayStats)
+  const lastCountedRef = useRef<{ id: string; at: number } | null>(null)
   const [openPlaylistId, setOpenPlaylistId] = useState<string | null>(null)
   const [editingPlaylistId, setEditingPlaylistId] = useState<string | null>(null)
   const [editingPlaylistName, setEditingPlaylistName] = useState('')
@@ -1578,6 +1618,21 @@ export default function App() {
     if (!q) return libTracks
     return libTracks.filter((t) => `${t.title} ${t.artist} ${t.album}`.toLowerCase().includes(q))
   }, [libTracks, libQuery])
+  // Top tracks: play counts merged with live library tracks (fresh art/src) and history snapshots
+  const topTracks = useMemo(() => {
+    const byId = new Map<string, Track>()
+    libTracks.forEach((l) => {
+      if (!byId.has(l.id)) byId.set(l.id, libToTrack(l))
+    })
+    playStats.recent.forEach((t) => {
+      if (!byId.has(t.id)) byId.set(t.id, t)
+    })
+    return Object.entries(playStats.plays)
+      .sort((a, b) => b[1].n - a[1].n || b[1].last - a[1].last)
+      .map(([id, e]) => (byId.has(id) ? { t: byId.get(id) as Track, n: e.n } : null))
+      .filter((x): x is { t: Track; n: number } => !!x)
+      .slice(0, 50)
+  }, [playStats, libTracks])
   const beatMapRef = useRef<{ onsets: Float32Array; stepSec: number } | null>(null)
   const pulseRef = useRef(0)
   const stageRef = useRef<HTMLDivElement>(null)
@@ -2508,6 +2563,35 @@ export default function App() {
     })
   }
 
+  function clearPlayHistory() {
+    setPlayStats({ plays: {}, recent: [] })
+    lastCountedRef.current = null
+    try {
+      localStorage.removeItem(LS_PLAY_STATS)
+    } catch {}
+    showToast('Play history cleared')
+  }
+
+  // Record a listen in the play-history store (called once real playback starts)
+  function recordPlay(t: Track) {
+    const now = Date.now()
+    // Taps on the same track within 5s (double-click, retry) count once
+    if (lastCountedRef.current && lastCountedRef.current.id === t.id && now - lastCountedRef.current.at < 5000) return
+    lastCountedRef.current = { id: t.id, at: now }
+    setPlayStats((s) => {
+      const plays = { ...s.plays }
+      const e = plays[t.id]
+      plays[t.id] = { n: (e?.n ?? 0) + 1, last: now }
+      const snap = sanitizeSnapshot(t)
+      const recent = [snap, ...s.recent.filter((r) => r.id !== t.id)].slice(0, 60)
+      const next = { plays, recent }
+      try {
+        localStorage.setItem(LS_PLAY_STATS, JSON.stringify(next))
+      } catch {}
+      return next
+    })
+  }
+
   function playTrack(
     t: Track,
     idx?: number,
@@ -2553,6 +2637,7 @@ export default function App() {
       .then(() => {
         setLoadingAudio(false)
         setMsg('')
+        recordPlay(t)
       })
       .catch(() => {
         setLoadingAudio(false)
@@ -4779,6 +4864,12 @@ export default function App() {
                 >
                   <Icon name="heart" size={13} filled /> Favorites ({likedTracks.length})
                 </button>
+                <button
+                  className={'lib-tab' + (libTab === 'history' ? ' active' : '')}
+                  onClick={() => setLibTab('history')}
+                >
+                  <Icon name="timer" size={13} /> History
+                </button>
               </div>
 
               {libTab === 'songs' && (
@@ -5145,6 +5236,87 @@ export default function App() {
                       ))}
                     </div>
                   </div>
+                ))}
+
+              {libTab === 'history' &&
+                (playStats.recent.length === 0 && Object.keys(playStats.plays).length === 0 ? (
+                  <div className="lib-empty">Nothing here yet — songs you play will show up in this history.</div>
+                ) : (
+                  <>
+                    <div className="lib-tools">
+                      <div className="lib-fav-note">Recently played, newest first.</div>
+                      <button
+                        className="lib-btn accent"
+                        onClick={() => playTrackList(playStats.recent, 0)}
+                        disabled={!playStats.recent.length}
+                      >
+                        <Icon name="play" size={11} /> Play all
+                      </button>
+                      <button
+                        className="lib-btn"
+                        onClick={() => playTrackList(playStats.recent, 0, true)}
+                        disabled={!playStats.recent.length}
+                      >
+                        Shuffle
+                      </button>
+                      <button className="lib-btn" onClick={clearPlayHistory} title="Clear play history and counts">
+                        <Icon name="trash" size={11} /> Clear
+                      </button>
+                    </div>
+                    <div className="lib-list">
+                      {playStats.recent.map((t, i) => (
+                        <div
+                          key={t.id + ':' + i}
+                          className={'lib-row' + (playingTrack?.id === t.id ? ' playing' : '')}
+                          onClick={() => playTrackList(playStats.recent, i)}
+                          onContextMenu={(e) => openRowMenu(e, t, 'library')}
+                        >
+                          <img loading="lazy" src={getArtworkUrl(t)} alt="" onError={(e) => handleImageFallback(e, t)} />
+                          <div className="lib-meta">
+                            <div className="lib-rt">{t.title}</div>
+                            <div className="lib-ra">{t.artist}</div>
+                          </div>
+                          {(playStats.plays[t.id]?.n ?? 0) > 1 && (
+                            <span className="lib-plays" title="Times played">
+                              {playStats.plays[t.id].n}×
+                            </span>
+                          )}
+                          <div className="lib-dur">{libFmt(t.dur)}</div>
+                          <button className="lib-row-btn" title="Song options" onClick={(e) => openRowMenu(e, t, 'library')}>
+                            <Icon name="more" size={15} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                    {topTracks.length > 0 && (
+                      <>
+                        <div className="lib-hist-sub">Most played</div>
+                        <div className="lib-list">
+                          {topTracks.map(({ t, n }, i) => (
+                            <div
+                              key={t.id}
+                              className={'lib-row' + (playingTrack?.id === t.id ? ' playing' : '')}
+                              onClick={() => playTrackList(topTracks.map((x) => x.t), i)}
+                              onContextMenu={(e) => openRowMenu(e, t, 'library')}
+                            >
+                              <img loading="lazy" src={getArtworkUrl(t)} alt="" onError={(e) => handleImageFallback(e, t)} />
+                              <div className="lib-meta">
+                                <div className="lib-rt">{t.title}</div>
+                                <div className="lib-ra">{t.artist}</div>
+                              </div>
+                              <span className="lib-plays" title="Times played">
+                                {n} play{n === 1 ? '' : 's'}
+                              </span>
+                              <div className="lib-dur">{libFmt(t.dur)}</div>
+                              <button className="lib-row-btn" title="Song options" onClick={(e) => openRowMenu(e, t, 'library')}>
+                                <Icon name="more" size={15} />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </>
+                    )}
+                  </>
                 ))}
             </motion.div>
           </motion.div>
