@@ -1,5 +1,5 @@
 // SoniX extras: tray icon, song-change notifications, Discord status, lyric-card saving.
-const { app, Tray, Menu, Notification, nativeImage, ipcMain, net, dialog, globalShortcut } = require('electron')
+const { app, Tray, Menu, Notification, nativeImage, ipcMain, net, dialog, globalShortcut, screen } = require('electron')
 const path = require('path')
 const fs = require('fs')
 const nodeNet = require('net')
@@ -223,15 +223,120 @@ function setupExtras(win) {
   let tray = null
   let balloonShown = false
   let lastNotified = ''
+  let trayPanelOpen = false
+  let switchingWindowMode = false
+  let maximizedBeforeTray = !!win?.isMaximized()
+  let normalBoundsBeforeTray = win?.getNormalBounds()
+  let savedWindowState = null
   const appIcon = loadIcon()
   const discord = new DiscordPresence()
 
+  const sendTrayPanelState = (open) => {
+    if (!win || win.isDestroyed()) return
+    const send = () => {
+      if (!win.isDestroyed() && trayPanelOpen === open) {
+        win.webContents.send('tray:control-center', open)
+      }
+    }
+    if (win.webContents.isLoading()) win.webContents.once('did-finish-load', send)
+    else send()
+  }
+
+  const closeTrayPanel = (showMain = false) => {
+    if (!win || win.isDestroyed() || !trayPanelOpen) return
+    switchingWindowMode = true
+    if (win.isVisible()) win.hide()
+    win.setAlwaysOnTop(false)
+    win.setSkipTaskbar(false)
+    win.setResizable(true)
+    if (win.isMaximized()) win.unmaximize()
+    if (savedWindowState) {
+      win.setBounds(savedWindowState.bounds)
+      if (savedWindowState.maximized) win.maximize()
+      normalBoundsBeforeTray = savedWindowState.bounds
+      maximizedBeforeTray = savedWindowState.maximized
+    }
+    savedWindowState = null
+    trayPanelOpen = false
+    switchingWindowMode = false
+    sendTrayPanelState(false)
+    if (showMain) {
+      if (win.isMinimized()) win.restore()
+      win.show()
+      win.focus()
+    }
+  }
+
   const showWin = () => {
     if (!win || win.isDestroyed()) return
+    if (trayPanelOpen) {
+      closeTrayPanel(true)
+      return
+    }
     if (win.isMinimized()) win.restore()
     win.show()
     win.focus()
   }
+
+  const showTrayPanel = () => {
+    if (!win || win.isDestroyed() || !tray) return
+    if (trayPanelOpen && win.isVisible()) {
+      closeTrayPanel(false)
+      return
+    }
+
+    savedWindowState = {
+      bounds: win.isMinimized() ? win.getNormalBounds() : normalBoundsBeforeTray || win.getBounds(),
+      maximized: win.isMaximized() || maximizedBeforeTray,
+    }
+    trayPanelOpen = true
+    switchingWindowMode = true
+    win.setSkipTaskbar(true)
+    if (win.isMinimized()) win.restore()
+    if (win.isMaximized()) win.unmaximize()
+    win.setResizable(false)
+    const bounds = tray.getBounds()
+    const display = screen.getDisplayNearestPoint({
+      x: bounds.x + Math.round(bounds.width / 2),
+      y: bounds.y + Math.round(bounds.height / 2),
+    })
+    const area = display.workArea
+    const width = Math.min(400, Math.max(1, area.width - 16))
+    const height = Math.min(590, Math.max(1, area.height - 16))
+    const x = Math.max(area.x + 8, Math.min(area.x + area.width - width - 8, bounds.x + bounds.width / 2 - width / 2))
+    const y = Math.max(area.y + 8, area.y + area.height - height - 8)
+    win.setSize(width, height)
+    win.setPosition(Math.round(x), Math.round(y), false)
+    win.setAlwaysOnTop(true, 'pop-up-menu')
+    switchingWindowMode = false
+    win.show()
+    win.focus()
+    sendTrayPanelState(true)
+  }
+
+  win.on('maximize', () => {
+    if (!trayPanelOpen && !switchingWindowMode) maximizedBeforeTray = true
+  })
+  win.on('unmaximize', () => {
+    if (!trayPanelOpen && !switchingWindowMode) {
+      maximizedBeforeTray = false
+      normalBoundsBeforeTray = win.getBounds()
+    }
+  })
+  win.on('resize', () => {
+    if (!trayPanelOpen && !switchingWindowMode && !win.isMinimized() && !win.isMaximized()) {
+      normalBoundsBeforeTray = win.getBounds()
+      maximizedBeforeTray = false
+    }
+  })
+  win.on('blur', () => {
+    if (trayPanelOpen) {
+      setTimeout(() => {
+        if (trayPanelOpen && !win.isFocused()) closeTrayPanel(false)
+      }, 100)
+    }
+  })
+
   const cmd = (c) => {
     if (win && !win.isDestroyed()) win.webContents.send('media:cmd', c)
   }
@@ -243,6 +348,7 @@ function setupExtras(win) {
       tray.setToolTip('SoniX')
       tray.setContextMenu(
         Menu.buildFromTemplate([
+          { label: 'Control Center', click: showTrayPanel },
           { label: 'Show SoniX', click: showWin },
           { type: 'separator' },
           { label: 'Play / Pause', click: () => cmd('toggle') },
@@ -258,10 +364,7 @@ function setupExtras(win) {
           },
         ])
       )
-      tray.on('click', () => {
-        if (win.isVisible() && win.isFocused()) win.hide()
-        else showWin()
-      })
+      tray.on('click', showTrayPanel)
     } catch (e) {
       console.error('Tray failed:', e)
     }
@@ -294,6 +397,16 @@ function setupExtras(win) {
     if (!o) return
     opts.closeToTray = !!o.closeToTray
     opts.notify = !!o.notify
+  })
+  ipcMain.handle('tray:control-center:get', (event) => {
+    if (event.sender !== win.webContents) return false
+    return trayPanelOpen
+  })
+  ipcMain.on('tray:control-center:close', (event) => {
+    if (event.sender === win.webContents) closeTrayPanel(false)
+  })
+  ipcMain.on('tray:show-main', (event) => {
+    if (event.sender === win.webContents) showWin()
   })
 
   ipcMain.on('extras:track', async (_e, info) => {

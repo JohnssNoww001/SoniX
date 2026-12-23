@@ -49,6 +49,7 @@
 - **Mood colors** — accent colors that shift automatically with the time of day
 - **Instant theme switching** — every theme applies live, no restart needed
 - **Quick tools tray** — your most-used actions always one click away
+- **First-launch highlights** — a themed welcome screen introduces the latest features once per version
 
 ### 🖥️ System & Streaming
 - **OBS overlay** — built-in "now playing" overlay server for streamers, ready to add as a transparent Browser Source
