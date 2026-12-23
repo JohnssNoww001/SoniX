@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { AnimatePresence, motion, useReducedMotion, useSpring } from 'framer-motion'
 import './App.css'
 
-const APP_VERSION = '1.0.3'
+const APP_VERSION = '1.0.4'
 const LS_WHATS_NEW_SEEN = 'sonix-whats-new-seen-version'
 const DEFAULT_GH_REPO = 'JohnssNoww001/SoniX'
 
@@ -363,6 +363,15 @@ type OverlayState = {
   duration: number
   accent: string
 }
+type LastFmStatus = { configured: boolean; connected: boolean; username: string }
+
+const EQ_BANDS = [
+  { label: '60 Hz', frequency: 60 },
+  { label: '250 Hz', frequency: 250 },
+  { label: '1 kHz', frequency: 1000 },
+  { label: '4 kHz', frequency: 4000 },
+  { label: '12 kHz', frequency: 12000 },
+]
 
 const DEFAULT_ALBUM_ART = `data:image/svg+xml;utf8,${encodeURIComponent(
   `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400">
@@ -1108,6 +1117,11 @@ function isCrossfadeEligible(t: Track | null | undefined): boolean {
   )
 }
 
+function isGaplessEligible(t: Track | null | undefined): boolean {
+  const src = t?.src || ''
+  return src.startsWith('sonix-media://local/') || src.startsWith('blob:')
+}
+
 function overlayArtUrl(art: string): string {
   if (!art) return ''
   if (art.startsWith('sonix-media://art/')) {
@@ -1199,6 +1213,21 @@ type SonixApi = {
     state?: Partial<OverlayState>
   ) => Promise<{ running: boolean; url: string; error?: string }>
   updateOverlay: (state: Partial<OverlayState>) => void
+  getLastFmStatus: () => Promise<{ configured: boolean; connected: boolean; username: string }>
+  saveLastFmCredentials: (
+    apiKey: string,
+    apiSecret: string
+  ) => Promise<{ configured: boolean; connected: boolean; username: string }>
+  beginLastFmAuth: () => Promise<{ opened: boolean }>
+  completeLastFmAuth: () => Promise<{ configured: boolean; connected: boolean; username: string }>
+  disconnectLastFm: () => Promise<{ configured: boolean; connected: boolean; username: string }>
+  scrobbleLastFm: (track: {
+    artist: string
+    title: string
+    album: string
+    timestamp: number
+    duration: number
+  }) => Promise<unknown>
 }
 type DiscordActivity = {
   title: string
@@ -1690,6 +1719,8 @@ const CoverCard = memo(function CoverCard({ t, i, d, onPick }: CoverCardProps) {
 
 export default function App() {
   const audioRef = useRef<HTMLAudioElement>(null)
+  const primaryAudioRef = useRef<HTMLAudioElement>(null)
+  const secondaryAudioRef = useRef<HTMLAudioElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const lrcInputRef = useRef<HTMLInputElement>(null)
 
@@ -1698,6 +1729,20 @@ export default function App() {
   const analyserRef = useRef<AnalyserNode | null>(null)
   const bassFilterRef = useRef<BiquadFilterNode | null>(null)
   const trebleFilterRef = useRef<BiquadFilterNode | null>(null)
+  const eqFiltersRef = useRef<BiquadFilterNode[]>([])
+  const audioSourcesRef = useRef(new WeakMap<HTMLAudioElement, MediaElementAudioSourceNode>())
+  const gaplessTrackRef = useRef<{
+    track: Track
+    index: number
+    audio: HTMLAudioElement
+  } | null>(null)
+  const lastFmListenRef = useRef({
+    trackId: '',
+    lastPosition: 0,
+    listenedSeconds: 0,
+    timestamp: 0,
+    submitted: false,
+  })
 
   const storedThemeId = Number(savedPrefs.themeId)
   const initialThemeId: ThemeId =
@@ -1761,6 +1806,13 @@ export default function App() {
   const [dspPreset, setDspPreset] = useState<DspPreset>('normal')
   const [bassGain, setBassGain] = useState<number>(savedPrefs.bassGain ?? 0)
   const [trebleGain, setTrebleGain] = useState<number>(savedPrefs.trebleGain ?? 0)
+  const [equalizerEnabled, setEqualizerEnabled] = useState<boolean>(savedPrefs.equalizerEnabled ?? false)
+  const [equalizerGains, setEqualizerGains] = useState<number[]>(() =>
+    EQ_BANDS.map((_, i) => {
+      const gain = Number(savedPrefs.equalizerGains?.[i])
+      return Number.isFinite(gain) ? Math.max(-12, Math.min(12, gain)) : 0
+    })
+  )
   const [playbackSpeed, setPlaybackSpeed] = useState<number>(savedPrefs.playbackSpeed ?? 1.0)
   const [preservePitch, setPreservePitch] = useState<boolean>(false)
 
@@ -1816,6 +1868,19 @@ export default function App() {
   const [overlayOn, setOverlayOn] = useState<boolean>(savedPrefs.overlayOn ?? false)
   const [overlayStatus, setOverlayStatus] = useState<{ running: boolean; url: string; error?: string } | null>(null)
   const [crossfade, setCrossfade] = useState<number>(typeof savedPrefs.crossfade === 'number' ? savedPrefs.crossfade : 0)
+  const [gaplessPlayback, setGaplessPlayback] = useState<boolean>(savedPrefs.gaplessPlayback ?? true)
+  const [lastFmEnabled, setLastFmEnabled] = useState<boolean>(savedPrefs.lastFmEnabled ?? false)
+  const [lastFmStatus, setLastFmStatus] = useState<LastFmStatus>({
+    configured: false,
+    connected: false,
+    username: '',
+  })
+  const [lastFmApiKey, setLastFmApiKey] = useState('')
+  const [lastFmApiSecret, setLastFmApiSecret] = useState('')
+  const [lastFmBusy, setLastFmBusy] = useState(false)
+  const [lastFmError, setLastFmError] = useState('')
+  const [lastFmAuthorizationPending, setLastFmAuthorizationPending] = useState(false)
+  const [lastFmEditCredentials, setLastFmEditCredentials] = useState(false)
 
   const [helpOpen, setHelpOpen] = useState(false)
   const mediaCmdRef = useRef<(c: MediaCommand) => void>(() => {})
@@ -1947,17 +2012,203 @@ export default function App() {
     setTimeout(() => setToastMsg((cur) => (cur === text ? '' : cur)), 3800)
   }
 
-  // Web Audio API safe initialization (kept decoupled from <audio> to prevent CORS silent audio muting)
-  function ensureWebAudioGraph() {
-    // No-op: Do NOT call createMediaElementSource on the audio element.
-    // The native HTMLAudioElement outputs directly to system speakers.
+  useEffect(() => {
+    let active = true
+    window.sonix?.getLastFmStatus()
+      .then((status) => {
+        if (active) setLastFmStatus(status)
+      })
+      .catch((error: unknown) => {
+        if (active) setLastFmError(error instanceof Error ? error.message : 'Could not load Last.fm status.')
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  async function saveLastFmSetup() {
+    const api = window.sonix
+    if (!api) return
+    setLastFmBusy(true)
+    setLastFmError('')
+    try {
+      const status = await api.saveLastFmCredentials(lastFmApiKey, lastFmApiSecret)
+      setLastFmStatus(status)
+      setLastFmApiSecret('')
+      setLastFmEditCredentials(false)
+      setLastFmAuthorizationPending(false)
+      if (!status.connected) setLastFmEnabled(false)
+      showToast('Last.fm API credentials saved securely.')
+    } catch (error) {
+      setLastFmError(error instanceof Error ? error.message : 'Could not save Last.fm credentials.')
+    } finally {
+      setLastFmBusy(false)
+    }
   }
 
-  // Update Bass & Treble BiquadFilters in real time
+  async function beginLastFmAuthorization() {
+    const api = window.sonix
+    if (!api) return
+    setLastFmBusy(true)
+    setLastFmError('')
+    try {
+      await api.beginLastFmAuth()
+      setLastFmAuthorizationPending(true)
+    } catch (error) {
+      setLastFmError(error instanceof Error ? error.message : 'Could not start Last.fm authorization.')
+    } finally {
+      setLastFmBusy(false)
+    }
+  }
+
+  async function completeLastFmAuthorization() {
+    const api = window.sonix
+    if (!api) return
+    setLastFmBusy(true)
+    setLastFmError('')
+    try {
+      const status = await api.completeLastFmAuth()
+      setLastFmStatus(status)
+      setLastFmAuthorizationPending(false)
+      showToast(`Connected to Last.fm as ${status.username}.`)
+    } catch (error) {
+      setLastFmError(error instanceof Error ? error.message : 'Could not finish Last.fm authorization.')
+    } finally {
+      setLastFmBusy(false)
+    }
+  }
+
+  async function disconnectLastFmAccount() {
+    const api = window.sonix
+    if (!api) return
+    setLastFmBusy(true)
+    setLastFmError('')
+    try {
+      const status = await api.disconnectLastFm()
+      setLastFmStatus(status)
+      setLastFmEnabled(false)
+      setLastFmAuthorizationPending(false)
+      showToast('Last.fm account disconnected.')
+    } catch (error) {
+      setLastFmError(error instanceof Error ? error.message : 'Could not disconnect Last.fm.')
+    } finally {
+      setLastFmBusy(false)
+    }
+  }
+
+  useEffect(() => {
+    if (!lastFmEnabled || !lastFmStatus.connected) return
+    const timer = window.setInterval(() => {
+      const track = playingTrack
+      const audio = audioRef.current
+      if (!track || !audio) return
+
+      const listen = lastFmListenRef.current
+      if (listen.trackId !== track.id) {
+        listen.trackId = track.id
+        listen.lastPosition = audio.currentTime
+        listen.listenedSeconds = 0
+        listen.timestamp = Math.floor(Date.now() / 1000)
+        listen.submitted = false
+      }
+
+      const position = audio.currentTime
+      if (!playing || audio.paused) {
+        listen.lastPosition = position
+        return
+      }
+      const elapsed = position - listen.lastPosition
+      if (elapsed > 0 && elapsed <= 2.5) listen.listenedSeconds += elapsed
+      listen.lastPosition = position
+
+      const duration = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : track.dur
+      if (duration < 30 || listen.submitted || listen.listenedSeconds < Math.min(240, duration / 2)) return
+
+      listen.submitted = true
+      const api = window.sonix
+      if (!api) return
+      void api.scrobbleLastFm({
+        artist: track.artist,
+        title: track.title,
+        album: track.album,
+        timestamp: listen.timestamp,
+        duration: Math.floor(duration),
+      }).catch((error: unknown) => {
+        setLastFmError(error instanceof Error ? error.message : 'Last.fm could not submit this scrobble.')
+      })
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [lastFmEnabled, lastFmStatus.connected, playingTrack?.id, playing])
+
+  // Build the audio-effects graph from the playback element on the first user gesture.
+  function ensureWebAudioGraph(target = audioRef.current) {
+    const audio = target
+    if (!audio) return
+
+    const connectSource = (element: HTMLAudioElement) => {
+      if (!audioCtxRef.current || !bassFilterRef.current) return
+      if (audioSourcesRef.current.has(element)) return
+      element.crossOrigin = 'anonymous'
+      const source = audioCtxRef.current.createMediaElementSource(element)
+      source.connect(bassFilterRef.current)
+      audioSourcesRef.current.set(element, source)
+    }
+
+    try {
+      if (!audioCtxRef.current) {
+        const AudioContextConstructor = window.AudioContext || (window as any).webkitAudioContext
+        if (!AudioContextConstructor) throw new Error('Web Audio is not supported by this browser.')
+        const context: AudioContext = new AudioContextConstructor()
+        const bass = context.createBiquadFilter()
+        bass.type = 'lowshelf'
+        bass.frequency.value = 110
+        bass.gain.value = bassGain
+        const equalizer = EQ_BANDS.map(({ frequency }, index) => {
+          const filter = context.createBiquadFilter()
+          filter.type = 'peaking'
+          filter.frequency.value = frequency
+          filter.Q.value = 0.9
+          filter.gain.value = equalizerEnabled ? equalizerGains[index] ?? 0 : 0
+          return filter
+        })
+        const treble = context.createBiquadFilter()
+        treble.type = 'highshelf'
+        treble.frequency.value = 8000
+        treble.gain.value = trebleGain
+
+        const filters = [bass, ...equalizer, treble]
+        filters.forEach((filter, index) => {
+          const next = filters[index + 1]
+          filter.connect(next || context.destination)
+        })
+        audioCtxRef.current = context
+        bassFilterRef.current = bass
+        eqFiltersRef.current = equalizer
+        trebleFilterRef.current = treble
+      }
+
+      connectSource(audio)
+      const primary = primaryAudioRef.current
+      if (primary && primary.src) connectSource(primary)
+      const secondary = secondaryAudioRef.current
+      if (secondary && secondary.src) connectSource(secondary)
+      if (audioCtxRef.current.state === 'suspended') {
+        void audioCtxRef.current.resume()
+      }
+    } catch (error) {
+      console.error('Could not initialize the audio effects graph:', error)
+      showToast('Audio effects could not start; check the current audio source.')
+    }
+  }
+
+  // Update the DSP and multiband equalizer filters in real time.
   useEffect(() => {
     if (bassFilterRef.current) bassFilterRef.current.gain.value = bassGain
     if (trebleFilterRef.current) trebleFilterRef.current.gain.value = trebleGain
-  }, [bassGain, trebleGain])
+    eqFiltersRef.current.forEach((filter, index) => {
+      filter.gain.value = equalizerEnabled ? equalizerGains[index] ?? 0 : 0
+    })
+  }, [bassGain, trebleGain, equalizerEnabled, equalizerGains])
 
   // Update Playback Speed & Pitch (Slowed+Reverb / Nightcore)
   useEffect(() => {
@@ -2035,6 +2286,8 @@ export default function App() {
         autoRadio,
         bassGain,
         trebleGain,
+        equalizerEnabled,
+        equalizerGains,
         playbackSpeed,
         beatReactiveGlow,
         beatBg,
@@ -2053,6 +2306,8 @@ export default function App() {
         startWithWindows: loginEnabled,
         overlayOn,
         crossfade,
+        gaplessPlayback,
+        lastFmEnabled,
       })
     )
   }, [
@@ -2065,6 +2320,8 @@ export default function App() {
     autoRadio,
     bassGain,
     trebleGain,
+    equalizerEnabled,
+    equalizerGains,
     playbackSpeed,
     beatReactiveGlow,
     beatBg,
@@ -2083,6 +2340,8 @@ export default function App() {
     loginEnabled,
     overlayOn,
     crossfade,
+    gaplessPlayback,
+    lastFmEnabled,
   ])
 
   useEffect(() => {
@@ -2810,6 +3069,106 @@ export default function App() {
     return { track: list[curIdx + 1], index: curIdx + 1 }
   }
 
+  function clearGaplessPreload() {
+    const preloaded = gaplessTrackRef.current
+    gaplessTrackRef.current = null
+    if (!preloaded || preloaded.audio === audioRef.current) return
+    preloaded.audio.pause()
+    preloaded.audio.removeAttribute('src')
+    preloaded.audio.load()
+  }
+
+  useEffect(() => {
+    const active = audioRef.current
+    const standby = active === primaryAudioRef.current
+      ? secondaryAudioRef.current
+      : primaryAudioRef.current
+    const next = gaplessPlayback && crossfade === 0 && isGaplessEligible(playingTrack)
+      ? computeAutoNext()
+      : null
+
+    if (!standby || !next || !isGaplessEligible(next.track) || next.track.id === playingTrack?.id) {
+      clearGaplessPreload()
+      return
+    }
+
+    const existing = gaplessTrackRef.current
+    if (existing?.audio === standby && existing.track.id === next.track.id) return
+    clearGaplessPreload()
+    standby.crossOrigin = 'anonymous'
+    standby.preload = 'auto'
+    standby.src = next.track.src
+    gaplessTrackRef.current = { ...next, audio: standby }
+    ensureWebAudioGraph(standby)
+    standby.load()
+  }, [
+    gaplessPlayback,
+    crossfade,
+    playingTrack?.id,
+    focusIdx,
+    shuffle,
+    repeatMode,
+    sidebarTab,
+    results,
+    likedTracks,
+  ])
+
+  function startPreloadedTrack() {
+    const next = gaplessTrackRef.current
+    const outgoing = audioRef.current
+    if (
+      !gaplessPlayback ||
+      crossfade !== 0 ||
+      !next ||
+      !outgoing ||
+      next.audio.readyState < HTMLMediaElement.HAVE_FUTURE_DATA
+    ) return false
+
+    audioRef.current = next.audio
+    gaplessTrackRef.current = null
+    next.audio.volume = muted ? 0 : volume
+    next.audio.playbackRate = playbackSpeed
+    ;(next.audio as any).preservesPitch = preservePitch
+    setPlayingTrack(next.track)
+    setFocusIdx(next.index)
+    setStarted(true)
+    setLoadingAudio(true)
+    setTime(0)
+    setDuration(next.audio.duration || next.track.dur)
+    setMsg('')
+    lastFmListenRef.current = {
+      trackId: next.track.id,
+      lastPosition: 0,
+      listenedSeconds: 0,
+      timestamp: Math.floor(Date.now() / 1000),
+      submitted: false,
+    }
+    outgoing.pause()
+    outgoing.removeAttribute('src')
+    outgoing.load()
+    next.audio.play()
+      .then(() => {
+        setLoadingAudio(false)
+        recordPlay(next.track)
+      })
+      .catch(() => {
+        setLoadingAudio(false)
+        setMsg('Could not start the preloaded track.')
+        void playTrack(next.track, next.index)
+      })
+    return true
+  }
+
+  function advancePlaybackAfterEnded() {
+    if (startPreloadedTrack()) return
+    const preloaded = gaplessTrackRef.current
+    if (gaplessPlayback && crossfade === 0 && preloaded) {
+      void playTrack(preloaded.track, preloaded.index)
+      return
+    }
+    void playNext(true)
+  }
+
   function startCrossfade() {
     const a = audioRef.current
     const cur = playingTrack
@@ -2823,6 +3182,7 @@ export default function App() {
     // Park the outgoing song on a second Audio element so its tail can fade out
     stopFadeTail()
     const tail = new Audio()
+    ensureWebAudioGraph(tail)
     tail.src = a.currentSrc || a.src
     try {
       tail.currentTime = a.currentTime
@@ -2874,11 +3234,30 @@ export default function App() {
     idx?: number,
     xfade?: { fadeInSec: number; tail: HTMLAudioElement; fadeOutSec: number }
   ) {
-    const a = audioRef.current
+    let a = audioRef.current
     if (!a || !t) return
-    ensureWebAudioGraph()
+    let alreadyPreloaded = false
+    const preloaded = gaplessTrackRef.current
+    if (
+      !xfade &&
+      gaplessPlayback &&
+      crossfade === 0 &&
+      preloaded?.track.id === t.id
+    ) {
+      const outgoing = a
+      a = preloaded.audio
+      audioRef.current = a
+      gaplessTrackRef.current = null
+      outgoing.pause()
+      outgoing.removeAttribute('src')
+      outgoing.load()
+      alreadyPreloaded = true
+    } else {
+      clearGaplessPreload()
+    }
+    ensureWebAudioGraph(a)
     if (audioCtxRef.current?.state === 'suspended') {
-      audioCtxRef.current.resume()
+      void audioCtxRef.current.resume()
     }
     // A manual song change ends any fade that is still running
     if (fadeTimerRef.current !== null) {
@@ -2890,10 +3269,17 @@ export default function App() {
     const targetIdx = typeof idx === 'number' ? idx : results.findIndex((r) => r.id === t.id)
     if (targetIdx !== -1) setFocusIdx(targetIdx)
     setPlayingTrack(t)
+    lastFmListenRef.current = {
+      trackId: t.id,
+      lastPosition: 0,
+      listenedSeconds: 0,
+      timestamp: Math.floor(Date.now() / 1000),
+      submitted: false,
+    }
     setStarted(true)
     setLoadingAudio(true)
     setMsg('Loading full stream…')
-    a.src = t.src
+    if (!alreadyPreloaded) a.src = t.src
     const fadeInMs = xfade ? Math.max(300, xfade.fadeInSec * 1000) : 0
     a.volume = xfade ? 0 : muted ? 0 : volume
     a.playbackRate = playbackSpeed
@@ -3158,6 +3544,13 @@ export default function App() {
       const a = audioRef.current
       if (a) {
         a.currentTime = 0
+        lastFmListenRef.current = {
+          trackId: playingTrack.id,
+          lastPosition: 0,
+          listenedSeconds: 0,
+          timestamp: Math.floor(Date.now() / 1000),
+          submitted: false,
+        }
         a.play()
         return
       }
@@ -4141,8 +4534,8 @@ export default function App() {
                 <span className="whats-new-logo"><Icon name="disc" size={20} /></span>
                 <div className="whats-new-heading-copy">
                   <div className="whats-new-kicker">WELCOME TO SONIX · V{APP_VERSION}</div>
-                  <h1 id="whats-new-title">Your music, with more flow.</h1>
-                  <p>Here are a few highlights to get you started.</p>
+                  <h1 id="whats-new-title">More control over your listening.</h1>
+                  <p>Here are the latest playback upgrades.</p>
                 </div>
                 <button className="top-pill icon-pill" onClick={dismissWhatsNew} title="Close welcome screen">
                   <Icon name="x" size={14} />
@@ -4151,16 +4544,16 @@ export default function App() {
 
               <div className="whats-new-highlights">
                 <div className="whats-new-item">
-                  <span className="whats-new-item-icon"><Icon name="sparkles" size={17} /></span>
-                  <span><strong>Liquid-glass controls</strong><small>Springy, responsive controls bring a little life to playback.</small></span>
+                  <span className="whats-new-item-icon"><Icon name="wave" size={17} /></span>
+                  <span><strong>Gapless local playback</strong><small>Preloads the next local track to reduce pauses between songs.</small></span>
                 </div>
                 <div className="whats-new-item">
-                  <span className="whats-new-item-icon"><Icon name="palette" size={17} /></span>
-                  <span><strong>Nine ways to set the mood</strong><small>Pick a player layout from Appearance and make it yours.</small></span>
+                  <span className="whats-new-item-icon"><Icon name="sliders" size={17} /></span>
+                  <span><strong>Five-band equalizer</strong><small>Tune bass, mids and treble live in the Audio DSP Studio.</small></span>
                 </div>
                 <div className="whats-new-item">
-                  <span className="whats-new-item-icon"><Icon name="tray" size={17} /></span>
-                  <span><strong>Your tools, close at hand</strong><small>Use the Control Center for quick access to player actions.</small></span>
+                  <span className="whats-new-item-icon"><Icon name="globe" size={17} /></span>
+                  <span><strong>Last.fm scrobbling</strong><small>Connect your account in System settings to share eligible listens.</small></span>
                 </div>
               </div>
 
@@ -4270,13 +4663,43 @@ export default function App() {
       )}
 
       <audio
-        ref={audioRef}
-        onPlay={() => {
+        ref={(element) => {
+          primaryAudioRef.current = element
+          if (element && !audioRef.current) audioRef.current = element
+        }}
+        onPlay={(event) => {
+          if (event.currentTarget !== audioRef.current) return
           setPlaying(true)
           setLoadingAudio(false)
         }}
-        onPause={() => setPlaying(false)}
-        onEnded={() => playNext(true)}
+        onPause={(event) => {
+          if (event.currentTarget === audioRef.current) setPlaying(false)
+        }}
+        onEnded={(event) => {
+          if (event.currentTarget !== audioRef.current) return
+          advancePlaybackAfterEnded()
+        }}
+      />
+      <audio
+        ref={(element) => {
+          secondaryAudioRef.current = element
+        }}
+        preload="none"
+        aria-hidden="true"
+        tabIndex={-1}
+        style={{ display: 'none' }}
+        onPlay={(event) => {
+          if (event.currentTarget !== audioRef.current) return
+          setPlaying(true)
+          setLoadingAudio(false)
+        }}
+        onPause={(event) => {
+          if (event.currentTarget === audioRef.current) setPlaying(false)
+        }}
+        onEnded={(event) => {
+          if (event.currentTarget !== audioRef.current) return
+          advancePlaybackAfterEnded()
+        }}
       />
 
       {/* Top Bar with All 9 Themes + Instant YouTube Music Search Dropdown */}
@@ -4488,6 +4911,52 @@ export default function App() {
                     <Icon name={p.icon} size={13} /> {p.label}
                   </button>
                 ))}
+              </div>
+
+              <div className="eq-panel">
+                <div className="eq-panel-head">
+                  <div>
+                    <strong>Five-band equalizer</strong>
+                    <span>Adjust playback from bass to air.</span>
+                  </div>
+                  <label className="dsp-check">
+                    <input
+                      type="checkbox"
+                      checked={equalizerEnabled}
+                      onChange={(event) => setEqualizerEnabled(event.target.checked)}
+                    />
+                    <span>On</span>
+                  </label>
+                  <button
+                    className="top-pill"
+                    onClick={() => setEqualizerGains(EQ_BANDS.map(() => 0))}
+                    title="Reset all equalizer bands"
+                  >
+                    Reset
+                  </button>
+                </div>
+                <div className="eq-bands">
+                  {EQ_BANDS.map((band, index) => (
+                    <label className="eq-band" key={band.frequency}>
+                      <span>{band.label}</span>
+                      <input
+                        type="range"
+                        min="-12"
+                        max="12"
+                        step="1"
+                        value={equalizerGains[index] ?? 0}
+                        aria-label={`${band.label} equalizer gain`}
+                        onChange={(event) => {
+                          const gain = Number(event.target.value)
+                          setEqualizerGains((current) =>
+                            current.map((value, i) => (i === index ? gain : value))
+                          )
+                        }}
+                      />
+                      <small>{(equalizerGains[index] ?? 0) > 0 ? '+' : ''}{equalizerGains[index] ?? 0} dB</small>
+                    </label>
+                  ))}
+                </div>
               </div>
 
               <div className="dsp-sliders">
@@ -5032,6 +5501,17 @@ export default function App() {
                       Blend the last seconds of a local-library song, preview or dropped file into the next song.
                       Streaming songs from YouTube cannot be crossfaded because only one stream is available at a time.
                     </div>
+                    <label className="set-toggle-row">
+                      <div>
+                        <strong>Gapless local playback</strong>
+                        <small>Preload the next local-library track to reduce pauses. Crossfade takes priority; decoder padding can still vary by file format.</small>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={gaplessPlayback}
+                        onChange={(event) => setGaplessPlayback(event.target.checked)}
+                      />
+                    </label>
                     <div className="set-slider-row">
                       <span className="set-label">Crossfade length</span>
                       <select
@@ -5046,6 +5526,109 @@ export default function App() {
                         <option value={12}>12 seconds</option>
                       </select>
                     </div>
+                  </div>
+
+                  <div className="set-section-label"><span>Listening services</span></div>
+                  <div className="storage-box">
+                    <div className="st-name title-with-icon"><Icon name="wave" size={14} /> Last.fm scrobbling</div>
+                    <div className="st-desc">
+                      Send a track to Last.fm after you have listened to at least half of it or four minutes, whichever comes first.
+                      Tracks shorter than 30 seconds are not scrobbled. Your API credentials are encrypted in this Windows user account.
+                    </div>
+
+                    {(!lastFmStatus.configured || lastFmEditCredentials) && (
+                      <div className="lastfm-credentials">
+                        <div className="set-note">
+                          Create a Last.fm API application at last.fm/api/account/create, then enter its API key and shared secret.
+                        </div>
+                        <label className="lastfm-field">
+                          <span>API key</span>
+                          <input
+                            className="search-input"
+                            value={lastFmApiKey}
+                            onChange={(event) => setLastFmApiKey(event.target.value)}
+                            autoComplete="off"
+                            spellCheck={false}
+                          />
+                        </label>
+                        <label className="lastfm-field">
+                          <span>Shared secret</span>
+                          <input
+                            className="search-input"
+                            type="password"
+                            value={lastFmApiSecret}
+                            onChange={(event) => setLastFmApiSecret(event.target.value)}
+                            autoComplete="new-password"
+                          />
+                        </label>
+                        <button
+                          className="top-pill active"
+                          onClick={saveLastFmSetup}
+                          disabled={lastFmBusy || !lastFmApiKey.trim() || !lastFmApiSecret.trim()}
+                        >
+                          <Icon name="save" size={13} /> Save credentials securely
+                        </button>
+                      </div>
+                    )}
+
+                    {lastFmStatus.configured && !lastFmEditCredentials && (
+                      <button
+                        className="top-pill"
+                        style={{ marginTop: 10 }}
+                        onClick={() => setLastFmEditCredentials(true)}
+                        disabled={lastFmBusy}
+                      >
+                        Change API credentials
+                      </button>
+                    )}
+
+                    {lastFmStatus.configured && !lastFmStatus.connected && (
+                      <div className="set-actions-row" style={{ marginTop: 10 }}>
+                        {!lastFmAuthorizationPending ? (
+                          <button
+                            className="top-pill active"
+                            onClick={beginLastFmAuthorization}
+                            disabled={lastFmBusy}
+                          >
+                            <Icon name="globe" size={13} /> Connect Last.fm
+                          </button>
+                        ) : (
+                          <button
+                            className="top-pill active"
+                            onClick={completeLastFmAuthorization}
+                            disabled={lastFmBusy}
+                          >
+                            <Icon name="check" size={13} /> I authorized SoniX
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {lastFmStatus.connected && (
+                      <div className="lastfm-connected">
+                        <div className="set-note">Connected as <strong>{lastFmStatus.username}</strong></div>
+                        <label className="set-toggle-row">
+                          <div>
+                            <strong>Enable scrobbling</strong>
+                            <small>Only listening activity is sent to Last.fm.</small>
+                          </div>
+                          <input
+                            type="checkbox"
+                            checked={lastFmEnabled}
+                            onChange={(event) => setLastFmEnabled(event.target.checked)}
+                          />
+                        </label>
+                        <button
+                          className="top-pill"
+                          onClick={disconnectLastFmAccount}
+                          disabled={lastFmBusy}
+                        >
+                          Disconnect account
+                        </button>
+                      </div>
+                    )}
+
+                    {!!lastFmError && <div className="set-warn">{lastFmError}</div>}
                   </div>
 
                   <div className="set-section-label"><span>Data &amp; Backup</span></div>

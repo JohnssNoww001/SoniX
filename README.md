@@ -35,6 +35,8 @@
 ### 🎧 Playback & Library
 - **Local music library** — scans your folders, reads ID3 tags and cover art automatically
 - **YouTube integration** — search YouTube and download audio with visible progress (`yt-dlp` is fetched automatically on first run)
+- **Audio playback tools** — five-band equalizer and gapless preloading for local-library tracks and dropped files
+- **Last.fm scrobbling** — optional account linking; API credentials are encrypted locally and listening data is sent only after the scrobble threshold
 - **GitHub release updates** — automatically checks for newer SoniX releases and offers a download prompt
 - **Full queue controls** — shuffle, repeat (all / one), next & prev with glowing transport controls
 - **Playlists & favorites** — build playlists, mark favorites, reorder tracks with drag-and-drop
@@ -115,9 +117,9 @@ The packaged installer is written to the `release/` folder.
 ## 🗺️ Roadmap
 
 - [ ] Cross-platform builds (macOS / Linux)
-- [ ] Gapless playback
-- [ ] Audio equalizer
-- [ ] Last.fm scrobbling
+- [x] Gapless playback for local-library tracks and dropped files
+- [x] Five-band real-time audio equalizer
+- [x] Last.fm scrobbling (requires Last.fm API credentials and account authorization)
 
 *Have an idea? [Open an issue](../../issues) — contributions and feature requests are very welcome!*
 

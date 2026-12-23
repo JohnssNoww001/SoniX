@@ -3653,6 +3653,52 @@ html, body, #root {
   flex-wrap: wrap;
   gap: 8px;
 }
+.eq-panel {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 15px;
+  background: rgba(255, 255, 255, 0.035);
+}
+.eq-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.eq-panel-head > div {
+  display: grid;
+  flex: 1;
+  gap: 3px;
+}
+.eq-panel-head strong { font-size: 12px; }
+.eq-panel-head > div span {
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 10px;
+}
+.eq-panel-head .dsp-check { margin: 0; }
+.eq-bands {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 9px;
+}
+.eq-band {
+  display: grid;
+  min-width: 0;
+  gap: 7px;
+  text-align: center;
+  font-size: 10px;
+  color: rgba(255, 255, 255, 0.72);
+}
+.eq-band input {
+  width: 100%;
+  min-width: 0;
+  accent-color: var(--accent);
+}
+.eq-band small {
+  color: rgba(255, 255, 255, 0.5);
+  font-variant-numeric: tabular-nums;
+}
 .dsp-sliders {
   display: flex;
   flex-direction: column;
@@ -4966,6 +5012,30 @@ html, body, #root {
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
 }
 .settings-card .set-toggle-row > div { min-width: 0; }
+.settings-card .set-toggle-row > div > strong {
+  display: block;
+  font-size: 12px;
+}
+.settings-card .set-toggle-row > div > small {
+  display: block;
+  margin-top: 3px;
+  color: rgba(255, 255, 255, 0.53);
+  font-size: 10px;
+  line-height: 1.4;
+}
+.lastfm-credentials {
+  display: grid;
+  gap: 9px;
+  margin-top: 8px;
+}
+.lastfm-field {
+  display: grid;
+  gap: 5px;
+  color: rgba(255, 255, 255, 0.7);
+  font-size: 11px;
+}
+.lastfm-field .search-input { width: 100%; }
+.lastfm-connected { margin-top: 8px; }
 .settings-card .st-name {
   font-size: 13px;
   font-weight: 700;

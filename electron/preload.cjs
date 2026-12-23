@@ -40,4 +40,13 @@ contextBridge.exposeInMainWorld('sonix', {
   importBackup: () => ipcRenderer.invoke('backup:import'),
   configureOverlay: (enabled, state) => ipcRenderer.invoke('overlay:configure', enabled, state),
   updateOverlay: (state) => ipcRenderer.send('overlay:state', state),
+
+  // Last.fm account linking and scrobbling
+  getLastFmStatus: () => ipcRenderer.invoke('lastfm:status'),
+  saveLastFmCredentials: (apiKey, apiSecret) =>
+    ipcRenderer.invoke('lastfm:credentials', { apiKey, apiSecret }),
+  beginLastFmAuth: () => ipcRenderer.invoke('lastfm:begin-auth'),
+  completeLastFmAuth: () => ipcRenderer.invoke('lastfm:complete-auth'),
+  disconnectLastFm: () => ipcRenderer.invoke('lastfm:disconnect'),
+  scrobbleLastFm: (track) => ipcRenderer.invoke('lastfm:scrobble', track),
 })
