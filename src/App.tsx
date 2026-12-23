@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { AnimatePresence, motion, useReducedMotion, useSpring } from 'framer-motion'
 import './App.css'
 
-const APP_VERSION = '1.0.1'
+const APP_VERSION = '1.0.2'
 const LS_WHATS_NEW_SEEN = 'sonix-whats-new-seen-version'
 
 // ── SVG Icons for high-end glowing transport & queue controls ──
@@ -1750,10 +1750,10 @@ export default function App() {
 
   // Real Beat-Reactive Spectrum Bars (28 bars) & Bass Pulse (0..1).
   // Painted straight to the DOM so the beat never re-renders the app.
-  const [beatReactiveGlow, setBeatReactiveGlow] = useState(savedPrefs.beatReactiveGlow ?? true)
-  const [beatBg, setBeatBg] = useState<boolean>(savedPrefs.beatBg ?? true)
+  const [beatReactiveGlow, setBeatReactiveGlow] = useState(savedPrefs.beatReactiveGlow ?? false)
+  const [beatBg, setBeatBg] = useState<boolean>(savedPrefs.beatBg ?? false)
   const [moodOn, setMoodOn] = useState<boolean>(savedPrefs.moodOn ?? false)
-  const [artBounceEnabled, setArtBounceEnabled] = useState<boolean>(savedPrefs.artBounceEnabled ?? true)
+  const [artBounceEnabled, setArtBounceEnabled] = useState<boolean>(savedPrefs.artBounceEnabled ?? false)
   const [liquidAudioReactive, setLiquidAudioReactive] = useState<boolean>(savedPrefs.liquidAudioReactive ?? false)
   const [embersEnabled, setEmbersEnabled] = useState(savedPrefs.embersEnabled ?? true)
   const [lyricFocus, setLyricFocus] = useState<boolean>(savedPrefs.lyricFocus ?? true)
@@ -1839,10 +1839,11 @@ export default function App() {
     const el = stageRef.current
     if (!el) return
     const prefs = beatPrefsRef.current
-    el.style.setProperty('--beat', prefs.glow ? pulse.toFixed(3) : '0')
-    el.style.setProperty('--beat-bg', prefs.bg ? pulse.toFixed(3) : '0')
-    el.style.setProperty('--bounce', prefs.artBounce ? pulse.toFixed(3) : '0')
-    el.style.setProperty('--liquid-beat-scale', (1 + (prefs.liquidAudio ? Math.min(1, pulse) * 0.018 : 0)).toFixed(4))
+    const safePulse = Math.max(0, Math.min(1, pulse))
+    el.style.setProperty('--beat', prefs.glow ? safePulse.toFixed(3) : '0')
+    el.style.setProperty('--beat-bg', prefs.bg ? safePulse.toFixed(3) : '0')
+    el.style.setProperty('--bounce', prefs.artBounce ? safePulse.toFixed(3) : '0')
+    el.style.setProperty('--liquid-beat-scale', (1 + (prefs.liquidAudio ? safePulse * 0.003 : 0)).toFixed(4))
   }
 
   const paintSpectrum = (bars: number[]) => {
@@ -1865,6 +1866,12 @@ export default function App() {
 
   // Offline Download & Drag-Drop state
   const [downloadingTrack, setDownloadingTrack] = useState(false)
+  const [downloadProgress, setDownloadProgress] = useState<{
+    phase: 'resolving' | 'downloading'
+    percent: number | null
+    received: number
+    total: number | null
+  } | null>(null)
   const [toastMsg, setToastMsg] = useState('')
   const [customVideoUrl, setCustomVideoUrl] = useState<string | null>(null)
   const [isDraggingOver, setIsDraggingOver] = useState(false)
@@ -2509,8 +2516,9 @@ export default function App() {
           for (let h = 1; h < numHops - 1; h++) {
             avg = avg * 0.95 + energies[h] * 0.05
             const diff = energies[h] - energies[h - 1]
-            if (diff > 0.015 && energies[h] > avg * 1.25) {
-              onsets[h] = Math.min(1, (energies[h] / (avg || 0.01)) * 0.6)
+            const threshold = Math.max(0.025, avg * 0.35)
+            if (diff > threshold && energies[h] > avg * 1.4) {
+              onsets[h] = Math.min(1, ((diff - threshold) / Math.max(avg, 0.035)) * 0.45)
             }
           }
           beatMapRef.current = { onsets, stepSec }
@@ -2569,12 +2577,6 @@ export default function App() {
           const hopIdx = Math.floor(curTime / stepSec)
           if (hopIdx >= 0 && hopIdx < onsets.length) {
             kick = onsets[hopIdx] || 0
-          }
-        } else {
-          // Snappy rhythmic kick model (128 BPM = 0.46875s per beat)
-          const beatPhase = (curTime % 0.46875) / 0.46875
-          if (beatPhase < 0.12) {
-            kick = Math.pow(1 - beatPhase / 0.12, 2.5) * (0.8 + boost * 0.4)
           }
         }
 
@@ -2963,11 +2965,33 @@ export default function App() {
     const target = displayTrack
     if (!target || downloadingTrack) return
     setDownloadingTrack(true)
+    setDownloadProgress({ phase: 'resolving', percent: null, received: 0, total: null })
     showToast(`Saving "${target.title}" to offline library…`)
+    const jobId = `${Date.now()}-${Math.random().toString(36).slice(2)}`
+    const progressUrl = `http://127.0.0.1:45678/download-progress?id=${enc(jobId)}`
+    let progressPollInFlight = false
+    const pollDownloadProgress = async () => {
+      if (progressPollInFlight) return
+      progressPollInFlight = true
+      try {
+        const progressRes = await fetch(progressUrl)
+        if (progressRes.ok) {
+          const progress = await progressRes.json()
+          if (progress.phase === 'resolving' || progress.phase === 'downloading') {
+            setDownloadProgress(progress)
+          }
+        }
+      } catch {
+        // The download request reports the actionable error if the local service is unavailable.
+      } finally {
+        progressPollInFlight = false
+      }
+    }
+    const progressTimer = window.setInterval(() => void pollDownloadProgress(), 250)
     try {
       const qParam = `${target.artist} - ${target.title}`
       const res = await fetch(
-        `http://127.0.0.1:45678/download?q=${enc(qParam)}&id=${enc(target.videoId || '')}&title=${enc(qParam)}`
+        `http://127.0.0.1:45678/download?q=${enc(qParam)}&id=${enc(target.videoId || '')}&title=${enc(qParam)}&job=${enc(jobId)}`
       )
       const data = await res.json()
       if (data.ok) {
@@ -2979,7 +3003,9 @@ export default function App() {
     } catch {
       showToast('Download failed — check local server.')
     } finally {
+      window.clearInterval(progressTimer)
       setDownloadingTrack(false)
+      setDownloadProgress(null)
     }
   }
 
@@ -6541,11 +6567,47 @@ export default function App() {
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="2" /><path d="M16.2 7.8a6 6 0 0 1 0 8.4" /><path d="M7.8 16.2a6 6 0 0 1 0-8.4" /><path d="M19.1 4.9a10 10 0 0 1 0 14.2" /><path d="M4.9 19.1a10 10 0 0 1 0-14.2" /></svg>
                 </button>
                 <button
-                  className={'hud-svg-btn' + (downloadingTrack ? ' active' : '')}
+                  className={'hud-svg-btn download-progress-btn' + (downloadingTrack ? ' active' : '')}
                   onClick={downloadCurrentTrack}
-                  title="Save Song to Offline Library"
+                  title={
+                    !downloadingTrack
+                      ? 'Save Song to Offline Library'
+                      : downloadProgress?.phase === 'resolving'
+                        ? 'Finding audio stream…'
+                        : downloadProgress?.percent === null || !downloadProgress
+                          ? 'Downloading…'
+                          : `Downloading ${downloadProgress.percent}%`
+                  }
+                  aria-label={
+                    downloadingTrack
+                      ? downloadProgress?.percent === null || !downloadProgress
+                        ? 'Downloading current song'
+                        : `Downloading current song, ${downloadProgress.percent}%`
+                      : 'Save current song to offline library'
+                  }
+                  aria-busy={downloadingTrack}
+                  disabled={downloadingTrack || !displayTrack}
                 >
-                  {downloadingTrack ? <span className="play-spinner" /> : (
+                  {downloadingTrack ? (
+                    <>
+                      <span className={'download-progress-ring' + (downloadProgress?.percent == null ? ' indeterminate' : '')} aria-hidden="true">
+                        <svg viewBox="0 0 24 24">
+                          <circle className="download-progress-track" cx="12" cy="12" r="9" />
+                          <circle
+                            className="download-progress-value"
+                            cx="12"
+                            cy="12"
+                            r="9"
+                            style={{
+                              strokeDasharray: `${2 * Math.PI * 9}`,
+                              strokeDashoffset: `${2 * Math.PI * 9 * (1 - (downloadProgress?.percent ?? 0) / 100)}`,
+                            }}
+                          />
+                        </svg>
+                      </span>
+                      <span>{downloadProgress?.percent == null ? '…' : `${downloadProgress.percent}%`}</span>
+                    </>
+                  ) : (
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
                   )}
                 </button>

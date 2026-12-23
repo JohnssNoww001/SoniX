@@ -39,11 +39,8 @@ html, body, #root {
   z-index: 0;
 }
 .artbg {
-  animation: bgzoom 24s ease-in-out infinite alternate, fadein 0.7s ease;
-}
-@keyframes bgzoom {
-  from { transform: scale(1.02); }
-  to { transform: scale(1.13); }
+  animation: fadein 0.7s ease;
+  transform: scale(1.04);
 }
 @keyframes fadein {
   from { opacity: 0; }
@@ -872,10 +869,10 @@ html, body, #root {
   opacity: 0.85;
 }
 @keyframes chalk-glitch {
-  0%, 92%, 100% { transform: rotate(-3deg) translate(0, 0); opacity: 0.9; }
-  94% { transform: rotate(-3deg) translate(-4px, 1px) skewX(-6deg); opacity: 0.65; }
-  96% { transform: rotate(-3deg) translate(4px, -2px) skewX(6deg); opacity: 1; }
-  98% { transform: rotate(-3deg) translate(-2px, 0); }
+  0%, 92%, 100% { opacity: 0.9; }
+  94% { opacity: 0.65; }
+  96% { opacity: 1; }
+  98% { opacity: 0.82; }
 }
 
 /* Foreground Lyrics with Chromatic RGB Glitch Effect */
@@ -1053,7 +1050,7 @@ html, body, #root {
   position: relative;
   box-shadow: 0 22px 65px rgba(0, 0, 0, 0.88);
   border: 2px solid rgba(255, 255, 255, 0.24);
-  scale: calc(1 + var(--bounce, 0) * 0.02);
+  scale: calc(1 + var(--bounce, 0) * 0.003);
 }
 .dial-art-wrap img {
   width: 100%;
@@ -1646,16 +1643,60 @@ html, body, #root {
   background: transparent !important;
 }
 .stage.tray-panel-mode > * { visibility: hidden !important; }
+.stage.tray-panel-mode .bottom-area {
+  left: auto !important;
+  bottom: auto !important;
+  transform: none !important;
+}
+.stage.tray-panel-mode .hud-dots-row,
+.stage.tray-panel-mode .hud-tools {
+  transform: none !important;
+}
 .stage.tray-panel-mode .sonix-quick-panel {
   position: fixed;
   right: 8px;
   bottom: 8px;
   width: calc(100vw - 16px);
   max-height: calc(100vh - 16px);
+  padding: 13px;
+  border-radius: 17px;
+  background: rgba(24, 23, 31, 0.98);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.38);
   visibility: visible !important;
   z-index: 9999;
 }
 .stage.tray-panel-mode .sonix-quick-panel * { visibility: visible !important; }
+.stage.tray-panel-mode .quick-panel-section-head { margin: 12px 2px 7px; }
+.stage.tray-panel-mode .quick-panel-section-head span + span,
+.stage.tray-panel-mode .quick-panel-status-cards,
+.stage.tray-panel-mode .quick-panel-footer { display: none; }
+.stage.tray-panel-mode .quick-panel-shortcuts { gap: 5px 3px; }
+.stage.tray-panel-mode .quick-panel-shortcut {
+  gap: 4px;
+  padding: 4px 2px;
+  border-radius: 10px;
+}
+.stage.tray-panel-mode .quick-panel-shortcut > span {
+  width: 34px;
+  height: 34px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--accent);
+  box-shadow: none;
+}
+.stage.tray-panel-mode .quick-panel-shortcut > span svg { color: var(--accent); }
+.stage.tray-panel-mode .quick-panel-track {
+  margin-top: 9px;
+  padding: 7px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.045);
+}
+.stage.tray-panel-mode .quick-panel-toggles {
+  padding: 5px;
+  border-radius: 12px;
+}
+.stage.tray-panel-mode .quick-panel-toggles button { border-radius: 8px; }
 @media (max-width: 520px) {
   .sonix-quick-panel { right: -8px; width: min(366px, calc(100vw - 20px)); }
   .quick-panel-shortcuts { gap: 7px 2px; }
@@ -1716,6 +1757,45 @@ html, body, #root {
 .hud-svg-btn .play-spinner {
   width: 12px;
   height: 12px;
+}
+.hud-svg-btn.download-progress-btn {
+  min-width: 46px;
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.download-progress-ring {
+  display: inline-flex;
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.download-progress-ring svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+.download-progress-ring circle {
+  fill: none;
+  stroke-width: 2.5;
+}
+.download-progress-track {
+  stroke: rgba(255, 255, 255, 0.22);
+}
+.download-progress-value {
+  stroke: var(--accent);
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.18s linear;
+}
+.download-progress-ring.indeterminate {
+  animation: download-progress-spin 0.9s linear infinite;
+}
+@keyframes download-progress-spin {
+  to { transform: rotate(360deg); }
+}
+.hud-svg-btn.download-progress-btn:disabled {
+  cursor: progress;
+  opacity: 1;
 }
 .hud-ico {
   background: rgba(18, 14, 12, 0.68);
@@ -3295,11 +3375,7 @@ html, body, #root {
   transition: opacity 70ms linear;
   will-change: opacity;
 }
-.bgvid, .artbg {
-  scale: calc(1 + var(--beat-bg, 0) * 0.02);
-  transform-origin: center;
-  will-change: scale;
-}
+.bgvid, .artbg { transform-origin: center; }
 /* Custom clock font picked in Settings → Style (overrides every theme font) */
 .stage.clock-font-override .clock-wrap .clock-num {
   font-family: var(--clock-font) !important;
@@ -3707,7 +3783,7 @@ html, body, #root {
   backface-visibility: hidden;
 }
 .flow-card.center-card {
-  scale: calc(1 + var(--bounce, 0) * 0.016);
+  scale: calc(1 + var(--bounce, 0) * 0.003);
 }
 
 /* ===== Cleaner, themed top bar ===== */

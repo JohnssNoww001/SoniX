@@ -34,7 +34,7 @@
 
 ### 🎧 Playback & Library
 - **Local music library** — scans your folders, reads ID3 tags and cover art automatically
-- **YouTube integration** — search YouTube and download audio with one click (`yt-dlp` is fetched automatically on first run)
+- **YouTube integration** — search YouTube and download audio with visible progress (`yt-dlp` is fetched automatically on first run)
 - **Full queue controls** — shuffle, repeat (all / one), next & prev with glowing transport controls
 - **Playlists & favorites** — build playlists, mark favorites, reorder tracks with drag-and-drop
 
