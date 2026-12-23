@@ -35,6 +35,7 @@
 ### 🎧 Playback & Library
 - **Local music library** — scans your folders, reads ID3 tags and cover art automatically
 - **YouTube integration** — search YouTube and download audio with visible progress (`yt-dlp` is fetched automatically on first run)
+- **GitHub release updates** — automatically checks for newer SoniX releases and offers a download prompt
 - **Full queue controls** — shuffle, repeat (all / one), next & prev with glowing transport controls
 - **Playlists & favorites** — build playlists, mark favorites, reorder tracks with drag-and-drop
 

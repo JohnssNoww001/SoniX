@@ -10,7 +10,7 @@ const { registerLibraryScheme, registerLibrary, getArtForPath } = require('./lib
 const { earlySetup, setupExtras } = require('./extras.cjs')
 const { registerOverlay } = require('./overlay.cjs')
 
-const APP_VERSION = '1.0.2'
+const APP_VERSION = '1.0.3'
 const USER_DATA_DIR = app.getPath('userData')
 const YTDLP_PATH = path.join(USER_DATA_DIR, 'bin', 'yt-dlp.exe')
 const DOWNLOADS_DIR = path.join(USER_DATA_DIR, 'Downloads')

@@ -2,8 +2,24 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { AnimatePresence, motion, useReducedMotion, useSpring } from 'framer-motion'
 import './App.css'
 
-const APP_VERSION = '1.0.2'
+const APP_VERSION = '1.0.3'
 const LS_WHATS_NEW_SEEN = 'sonix-whats-new-seen-version'
+const DEFAULT_GH_REPO = 'JohnssNoww001/SoniX'
+
+function isVersionNewer(candidate: string, current: string) {
+  const parse = (version: string) =>
+    version.replace(/^v/i, '').split('.').map((part) => Number.parseInt(part, 10))
+  const candidateParts = parse(candidate)
+  const currentParts = parse(current)
+  if (candidateParts.some((part) => !Number.isInteger(part))) return false
+
+  for (let i = 0; i < Math.max(candidateParts.length, currentParts.length); i++) {
+    const candidatePart = candidateParts[i] ?? 0
+    const currentPart = currentParts[i] ?? 0
+    if (candidatePart !== currentPart) return candidatePart > currentPart
+  }
+  return false
+}
 
 // ── SVG Icons for high-end glowing transport & queue controls ──
 const PlayIcon = ({ size = 18 }: { size?: number }) => (
@@ -1879,9 +1895,14 @@ export default function App() {
   // Settings & GitHub Updater Modal state
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsTab, setSettingsTab] = useState<'general' | 'style' | 'system' | 'storage' | 'updates'>('general')
-  const [ghRepo, setGhRepo] = useState(savedPrefs.ghRepo || 'JohnssNoww001/ibaila')
+  const [ghRepo, setGhRepo] = useState(
+    !savedPrefs.ghRepo || savedPrefs.ghRepo === 'JohnssNoww001/ibaila'
+      ? DEFAULT_GH_REPO
+      : savedPrefs.ghRepo
+  )
   const [updateStatus, setUpdateStatus] = useState<'idle' | 'checking' | 'latest' | 'available' | 'error'>('idle')
   const [latestRelease, setLatestRelease] = useState<{ tag: string; notes: string; url: string; exeUrl?: string } | null>(null)
+  const [updatePromptOpen, setUpdatePromptOpen] = useState(false)
   const [downloadsFolder, setDownloadsFolder] = useState('Local Offline Library')
 
   useEffect(() => {
@@ -3061,7 +3082,6 @@ export default function App() {
     try {
       const res = await fetch(`https://api.github.com/repos/${ghRepo.trim()}/releases/latest`)
       if (!res.ok) {
-        // If repo has no releases yet, treat current v1.0.0 as up to date
         if (res.status === 404) {
           setUpdateStatus('latest')
           return
@@ -3080,8 +3100,9 @@ export default function App() {
         exeUrl: exeAsset?.browser_download_url,
       })
 
-      if (latestTag !== APP_VERSION) {
+      if (isVersionNewer(latestTag, APP_VERSION)) {
         setUpdateStatus('available')
+        setUpdatePromptOpen(true)
       } else {
         setUpdateStatus('latest')
       }
@@ -3089,6 +3110,10 @@ export default function App() {
       setUpdateStatus('error')
     }
   }
+
+  useEffect(() => {
+    void checkForGitHubUpdates()
+  }, [])
 
   function sendWindowCmd(action: string, extraUrl?: string) {
     fetch(
@@ -4143,6 +4168,60 @@ export default function App() {
                 <span>Enjoy the music.</span>
                 <button className="top-pill active whats-new-start" onClick={dismissWhatsNew}>
                   Start listening <Icon name="chevron-right" size={14} />
+                </button>
+              </div>
+            </motion.section>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {updatePromptOpen && !whatsNewOpen && latestRelease && (
+          <motion.div
+            className="studio-modal-backdrop whats-new-backdrop update-prompt-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setUpdatePromptOpen(false)}
+          >
+            <motion.section
+              className="studio-modal-card whats-new-card update-prompt-card"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="update-prompt-title"
+              initial={{ opacity: 0, y: 20, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 12, scale: 0.97 }}
+              onClick={(event) => event.stopPropagation()}
+            >
+              <div className="whats-new-heading">
+                <span className="whats-new-logo"><Icon name="sparkles" size={20} /></span>
+                <div className="whats-new-heading-copy">
+                  <div className="whats-new-kicker">SONIX UPDATE · {latestRelease.tag}</div>
+                  <h1 id="update-prompt-title">A new version is ready.</h1>
+                  <p>You’re running v{APP_VERSION}. Download the latest release from GitHub.</p>
+                </div>
+                <button
+                  className="top-pill icon-pill"
+                  onClick={() => setUpdatePromptOpen(false)}
+                  title="Remind me later"
+                >
+                  <Icon name="x" size={14} />
+                </button>
+              </div>
+              <pre className="release-notes">{latestRelease.notes}</pre>
+              <div className="whats-new-footer">
+                <button className="top-pill" onClick={() => setUpdatePromptOpen(false)}>
+                  Remind me later
+                </button>
+                <button
+                  className="top-pill active whats-new-start"
+                  onClick={() => {
+                    sendWindowCmd('open-url', latestRelease.exeUrl || latestRelease.url)
+                    setUpdatePromptOpen(false)
+                  }}
+                >
+                  <Icon name="download" size={13} /> Download update
                 </button>
               </div>
             </motion.section>

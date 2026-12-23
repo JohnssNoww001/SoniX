@@ -3480,6 +3480,7 @@ html, body, #root {
   gap: 16px;
 }
 .whats-new-backdrop { z-index: 1500; }
+.update-prompt-backdrop { z-index: 1490; }
 .whats-new-card {
   position: relative;
   isolation: isolate;
@@ -3487,6 +3488,12 @@ html, body, #root {
   width: min(590px, 92vw);
   gap: 18px;
   padding: 24px;
+}
+.update-prompt-card { width: min(540px, 92vw); }
+.update-prompt-card .release-notes {
+  max-height: min(220px, 32vh);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(0, 0, 0, 0.3);
 }
 .whats-new-card::before {
   content: '';
