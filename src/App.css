@@ -1281,7 +1281,6 @@ html, body, #root {
   display: inline-flex;
   align-items: center;
 }
-.hud-tools.panel-open .hud-tools-tray { display: none; }
 .sonix-quick-panel {
   position: absolute;
   right: 0;
@@ -1638,69 +1637,6 @@ html, body, #root {
   cursor: pointer;
 }
 .quick-panel-footer button:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
-.stage.tray-panel-mode {
-  opacity: 1 !important;
-  background: transparent !important;
-}
-.stage.tray-panel-mode > * { visibility: hidden !important; }
-.stage.tray-panel-mode .bottom-area {
-  left: auto !important;
-  bottom: auto !important;
-  transform: none !important;
-}
-.stage.tray-panel-mode .hud-dots-row,
-.stage.tray-panel-mode .hud-tools {
-  transform: none !important;
-}
-.stage.tray-panel-mode .sonix-quick-panel {
-  position: fixed;
-  right: 8px;
-  bottom: 8px;
-  width: calc(100vw - 16px);
-  max-height: calc(100vh - 16px);
-  padding: 13px;
-  border-radius: 17px;
-  background: rgba(24, 23, 31, 0.98);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.38);
-  visibility: visible !important;
-  z-index: 9999;
-}
-.stage.tray-panel-mode .sonix-quick-panel * { visibility: visible !important; }
-.stage.tray-panel-mode .quick-panel-section-head { margin: 12px 2px 7px; }
-.stage.tray-panel-mode .quick-panel-section-head span + span,
-.stage.tray-panel-mode .quick-panel-status-cards,
-.stage.tray-panel-mode .quick-panel-footer { display: none; }
-.stage.tray-panel-mode .quick-panel-shortcuts { gap: 5px 3px; }
-.stage.tray-panel-mode .quick-panel-shortcut {
-  gap: 4px;
-  padding: 4px 2px;
-  border-radius: 10px;
-}
-.stage.tray-panel-mode .quick-panel-shortcut > span {
-  width: 34px;
-  height: 34px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.07);
-  color: var(--accent);
-  box-shadow: none;
-}
-.stage.tray-panel-mode .quick-panel-shortcut > span svg { color: var(--accent); }
-.stage.tray-panel-mode .quick-panel-track {
-  margin-top: 9px;
-  padding: 7px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.045);
-}
-.stage.tray-panel-mode .quick-panel-toggles {
-  padding: 5px;
-  border-radius: 12px;
-}
-.stage.tray-panel-mode .quick-panel-toggles button { border-radius: 8px; }
-@media (max-width: 520px) {
-  .sonix-quick-panel { right: -8px; width: min(366px, calc(100vw - 20px)); }
-  .quick-panel-shortcuts { gap: 7px 2px; }
-}
 .hud-tools-tray {
   position: static;
   display: flex;

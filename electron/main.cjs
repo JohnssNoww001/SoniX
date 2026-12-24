@@ -11,7 +11,7 @@ const { earlySetup, setupExtras } = require('./extras.cjs')
 const { registerOverlay } = require('./overlay.cjs')
 const { registerLastFm } = require('./lastfm.cjs')
 
-const APP_VERSION = '1.0.4'
+const APP_VERSION = '1.0.5'
 const USER_DATA_DIR = app.getPath('userData')
 const YTDLP_PATH = path.join(USER_DATA_DIR, 'bin', 'yt-dlp.exe')
 const DOWNLOADS_DIR = path.join(USER_DATA_DIR, 'Downloads')

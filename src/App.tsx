@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { AnimatePresence, motion, useReducedMotion, useSpring } from 'framer-motion'
 import './App.css'
 
-const APP_VERSION = '1.0.4'
+const APP_VERSION = '1.0.5'
 const LS_WHATS_NEW_SEEN = 'sonix-whats-new-seen-version'
 const DEFAULT_GH_REPO = 'JohnssNoww001/SoniX'
 
@@ -364,6 +364,21 @@ type OverlayState = {
   accent: string
 }
 type LastFmStatus = { configured: boolean; connected: boolean; username: string }
+type TrayPlaybackState = {
+  title: string
+  artist: string
+  art: string
+  playing: boolean
+  position: number
+  duration: number
+  volume: number
+  muted: boolean
+  shuffle: boolean
+  repeatMode: 'off' | 'all' | 'one'
+}
+type TrayCommand =
+  | { action: 'toggle' | 'next' | 'prev' | 'shuffle' | 'repeat' | 'mute' }
+  | { action: 'seek' | 'volume'; value: number }
 
 const EQ_BANDS = [
   { label: '60 Hz', frequency: 60 },
@@ -1182,10 +1197,8 @@ type SonixApi = {
   onLibraryProgress: (cb: (d: { done: number; total: number }) => void) => () => void
   saveLyricCard: (bytes: Uint8Array, name: string) => Promise<string>
   setExtrasOptions: (o: { closeToTray: boolean; notify: boolean }) => void
-  getTrayControlCenter: () => Promise<boolean>
-  onTrayControlCenter: (cb: (open: boolean) => void) => () => void
-  closeTrayControlCenter: () => void
-  showMainWindow: () => void
+  publishTrayState: (state: TrayPlaybackState) => void
+  onTrayCommand: (cb: (command: TrayCommand) => void) => () => void
   trackChanged: (info: { title: string; artist: string; art: string }) => void
   discordConnect: (clientId: string) => void
   discordActivity: (a: DiscordActivity | null) => void
@@ -1757,9 +1770,6 @@ export default function App() {
     () => localStorage.getItem(LS_WHATS_NEW_SEEN) !== APP_VERSION
   )
   const [searchModalOpen, setSearchModalOpen] = useState(false)
-  const [quickPanelOpen, setQuickPanelOpen] = useState(false)
-  const [trayPanelOnly, setTrayPanelOnly] = useState(false)
-  const quickPanelRef = useRef<HTMLDivElement>(null)
   const [themePickerOpen, setThemePickerOpen] = useState(false)
   const [themeSparkleKey, setThemeSparkleKey] = useState(0)
   const themePickerRef = useRef<HTMLDivElement>(null)
@@ -1884,6 +1894,7 @@ export default function App() {
 
   const [helpOpen, setHelpOpen] = useState(false)
   const mediaCmdRef = useRef<(c: MediaCommand) => void>(() => {})
+  const trayCmdRef = useRef<(command: TrayCommand) => void>(() => {})
   const exportCardRef = useRef<() => void>(() => {})
   const libPlayRef = useRef<(list: LibTrack[], index: number, shuffled?: boolean) => void>(() => {})
   const onLibPlay = useCallback((list: LibTrack[], index: number) => libPlayRef.current(list, index), [])
@@ -2438,6 +2449,12 @@ export default function App() {
     return api.onMediaCommand((c) => mediaCmdRef.current(c))
   }, [])
 
+  useEffect(() => {
+    const api = window.sonix
+    if (!api) return
+    return api.onTrayCommand((command) => trayCmdRef.current(command))
+  }, [])
+
   // Row options menu: close on outside click, scroll, resize or Escape
   useEffect(() => {
     if (!rowMenu) return
@@ -2609,11 +2626,6 @@ export default function App() {
   effectiveVolRef.current = effectiveVol
   const isSidebarShown = themeId !== 4 && themeId !== 9 && sidebarVisible
   const sbClass = isSidebarShown ? '' : ' no-sidebar'
-  const runQuickShortcut = (action: () => void, showMain = false) => {
-    if (showMain && trayPanelOnly) window.sonix?.showMainWindow()
-    action()
-    if (!trayPanelOnly || showMain) setQuickPanelOpen(false)
-  }
 
   useEffect(() => {
     if (!themePickerOpen) return
@@ -2639,41 +2651,6 @@ export default function App() {
     setThemeId(nextTheme)
     setThemeSparkleKey((key) => key + 1)
   }
-
-  useEffect(() => {
-    if (!quickPanelOpen) return
-    const closeOnOutsidePointer = (event: PointerEvent) => {
-      if (!trayPanelOnly && event.target instanceof Node && !quickPanelRef.current?.contains(event.target)) {
-        setQuickPanelOpen(false)
-      }
-    }
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setQuickPanelOpen(false)
-        if (trayPanelOnly) window.sonix?.closeTrayControlCenter()
-      }
-    }
-    document.addEventListener('pointerdown', closeOnOutsidePointer)
-    document.addEventListener('keydown', closeOnEscape)
-    return () => {
-      document.removeEventListener('pointerdown', closeOnOutsidePointer)
-      document.removeEventListener('keydown', closeOnEscape)
-    }
-  }, [quickPanelOpen, trayPanelOnly])
-
-  useEffect(() => {
-    const api = window.sonix
-    if (!api) return
-    const unsubscribe = api.onTrayControlCenter((open) => {
-      setTrayPanelOnly(open)
-      setQuickPanelOpen(open)
-    })
-    api.getTrayControlCenter().then((open) => {
-      setTrayPanelOnly(open)
-      setQuickPanelOpen(open)
-    })
-    return unsubscribe
-  }, [])
 
   useEffect(() => {
     const timer = setInterval(() => setNowDate(new Date()), 10000)
@@ -2833,6 +2810,18 @@ export default function App() {
         if (a.duration && Number.isFinite(a.duration)) {
           setDuration((p) => (p === a.duration ? p : a.duration))
         }
+        window.sonix?.publishTrayState({
+          title: displayTrack?.title || '',
+          artist: displayTrack?.artist || '',
+          art: overlayArtUrl(displayTrack?.art || ''),
+          playing: playing && !a.paused,
+          position: a.currentTime,
+          duration: Number.isFinite(a.duration) && a.duration > 0 ? a.duration : totalDur,
+          volume,
+          muted,
+          shuffle,
+          repeatMode,
+        })
       }
 
       if (playing && a) {
@@ -2896,7 +2885,19 @@ export default function App() {
     }
     id = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(id)
-  }, [playing, bassGain])
+  }, [
+    playing,
+    bassGain,
+    displayTrack?.id,
+    displayTrack?.title,
+    displayTrack?.artist,
+    displayTrack?.art,
+    totalDur,
+    volume,
+    muted,
+    shuffle,
+    repeatMode,
+  ])
 
   // Apply the visualizer CSS variables immediately when their Settings toggles change
   useEffect(() => {
@@ -4013,6 +4014,16 @@ export default function App() {
     else if (c === 'volup') changeVolume(volume + 0.05)
     else if (c === 'voldown') changeVolume(volume - 0.05)
   }
+  trayCmdRef.current = (command) => {
+    if (command.action === 'toggle') togglePlay()
+    else if (command.action === 'next') void playNext()
+    else if (command.action === 'prev') playPrev()
+    else if (command.action === 'shuffle') setShuffle((current: boolean) => !current)
+    else if (command.action === 'repeat') cycleRepeatMode()
+    else if (command.action === 'mute') toggleMute()
+    else if (command.action === 'seek') seekTo(totalDur > 0 ? command.value / totalDur : 0)
+    else if (command.action === 'volume') changeVolume(command.value)
+  }
 
   const lt = time + offset
   seekLineRef.current = (t: number) => {
@@ -4423,8 +4434,7 @@ export default function App() {
         `stage theme-${themeId}` +
         (isDraggingOver ? ' drag-over' : '') +
         (clockFont ? ' clock-font-override' : '') +
-        (idle ? ' idle' : '') +
-        (trayPanelOnly ? ' tray-panel-mode' : '')
+        (idle ? ' idle' : '')
       }
       style={style}
       onWheel={handleStageWheel}
@@ -7082,136 +7092,7 @@ export default function App() {
                 />
               ))}
             </div>
-            <div
-              ref={quickPanelRef}
-              className={'hud-tools' + (quickPanelOpen ? ' panel-open' : '')}
-            >
-              <AnimatePresence>
-                {quickPanelOpen && (
-                  <motion.div
-                    id="sonix-control-center"
-                    className="sonix-quick-panel"
-                    role="dialog"
-                    aria-label="SoniX Control Center"
-                    initial={{ opacity: 0, y: 12, scale: 0.96 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, y: 10, scale: 0.97 }}
-                    transition={{ type: 'spring', stiffness: 340, damping: 26, mass: 0.8 }}
-                  >
-                    <div className="quick-panel-heading">
-                      <span className="quick-panel-logo"><Icon name="disc" size={17} /></span>
-                      <div className="quick-panel-brand">
-                        <strong>SoniX</strong>
-                        <span>Player control center</span>
-                      </div>
-                      <span className={'quick-panel-status' + (playing ? ' playing' : '')}>
-                        <i />
-                        {playing ? 'Playing' : 'Ready'}
-                      </span>
-                      <button
-                        className="quick-panel-close"
-                        onClick={() => {
-                          setQuickPanelOpen(false)
-                          if (trayPanelOnly) window.sonix?.closeTrayControlCenter()
-                        }}
-                        title={trayPanelOnly ? 'Close Control Center' : 'Close panel'}
-                        aria-label={trayPanelOnly ? 'Close Control Center' : 'Close panel'}
-                      >
-                        <Icon name="x" size={15} />
-                      </button>
-                    </div>
-
-                    <div className="quick-panel-section-head">
-                      <span>QUICK ACCESS</span>
-                      <span>{window.sonix ? '8 shortcuts' : '7 shortcuts'}</span>
-                    </div>
-                    <div className="quick-panel-shortcuts">
-                      {[
-                        { label: 'Search', icon: 'search' as IconName, action: () => runQuickShortcut(() => setSearchModalOpen(true), true) },
-                        ...(window.sonix ? [{ label: 'Library', icon: 'library' as IconName, action: () => runQuickShortcut(() => setLibOpen(true), true) }] : []),
-                        { label: 'Effects', icon: 'sliders' as IconName, action: () => runQuickShortcut(() => setFxOpen(true), true) },
-                        { label: 'Radio Mix', icon: 'radio' as IconName, action: () => runQuickShortcut(() => fetchRadioMixForCurrent(false)) },
-                        { label: 'Download', icon: 'download' as IconName, action: () => runQuickShortcut(downloadCurrentTrack) },
-                        { label: 'Lyrics', icon: 'chat' as IconName, action: () => runQuickShortcut(() => setLyricsMode((open) => !open)) },
-                        { label: 'Theme', icon: 'palette' as IconName, action: () => runQuickShortcut(() => setThemeId(((themeId % 9) + 1) as ThemeId)) },
-                        { label: 'Settings', icon: 'gear' as IconName, action: () => runQuickShortcut(() => setSettingsOpen(true), true) },
-                      ].map((shortcut) => (
-                        <button key={shortcut.label} className="quick-panel-shortcut" onClick={shortcut.action}>
-                          <span><Icon name={shortcut.icon} size={19} /></span>
-                          <strong>{shortcut.label}</strong>
-                        </button>
-                      ))}
-                    </div>
-
-                    <div className="quick-panel-section-head quick-panel-controls-head">
-                      <span>PLAYER CONTROLS</span>
-                    </div>
-                    <div className="quick-panel-toggles">
-                      <button className={shuffle ? 'active' : ''} onClick={() => setShuffle(!shuffle)}>
-                        <ShuffleIcon size={14} /> Shuffle
-                      </button>
-                      <button className={repeatMode !== 'off' ? 'active' : ''} onClick={cycleRepeatMode}>
-                        <RepeatIcon mode={repeatMode} size={14} /> Repeat
-                      </button>
-                      <button className={sleepRemaining !== null ? 'active' : ''} onClick={cycleSleepTimer}>
-                        <Icon name="clock" size={14} />
-                        {sleepRemaining !== null ? `${Math.ceil(sleepRemaining / 60)}m` : 'Sleep'}
-                      </button>
-                    </div>
-
-                    <div className="quick-panel-track">
-                      <img src={getArtworkUrl(displayTrack)} alt="" onError={(event) => handleImageFallback(event, displayTrack)} />
-                      <div className="quick-panel-track-meta">
-                        <strong>{displayTrack?.title ?? 'Nothing playing'}</strong>
-                        <span>{displayTrack?.artist ?? 'Choose a song to start listening'}</span>
-                      </div>
-                      <button className="quick-panel-play" onClick={togglePlay} title={playing ? 'Pause' : 'Play'}>
-                        {playing ? <PauseIcon size={15} /> : <PlayIcon size={15} />}
-                      </button>
-                    </div>
-                    <div className="quick-panel-progress">
-                      <span>{fmtPad(time)}</span>
-                      <PillScrubber progress={progress} onSeek={seekTo} />
-                      <span>-{fmtPad(Math.max(0, totalDur - time))}</span>
-                    </div>
-
-                    <div className="quick-panel-volume">
-                      <Icon name={effectiveVol === 0 ? 'mute' : 'volume'} size={15} />
-                      <input
-                        type="range"
-                        min={0}
-                        max={100}
-                        value={Math.round(effectiveVol * 100)}
-                        aria-label="Player volume"
-                        style={{ '--fill': `${Math.round(effectiveVol * 100)}%` } as React.CSSProperties}
-                        onChange={(event) => changeVolume(Number(event.target.value) / 100)}
-                      />
-                      <span>{Math.round(effectiveVol * 100)}%</span>
-                    </div>
-
-                    <div className="quick-panel-status-cards">
-                      <div>
-                        <span className="quick-panel-status-icon now"><Icon name="wave" size={17} /></span>
-                        <span><strong>{playing ? 'Now playing' : 'Player ready'}</strong><small>{fmtPad(time)} / {fmtPad(totalDur)}</small></span>
-                      </div>
-                      <div>
-                        <span className="quick-panel-status-icon queue"><Icon name="list" size={17} /></span>
-                        <span><strong>Browse results</strong><small>{results.length} {results.length === 1 ? 'track' : 'tracks'}</small></span>
-                      </div>
-                    </div>
-
-                    <div className="quick-panel-footer">
-                      <span className="quick-panel-user"><Icon name="disc" size={13} /> SoniX Player</span>
-                      <button onClick={() => runQuickShortcut(() => setSettingsOpen(true), true)} title="Settings">
-                        <Icon name="gear" size={14} />
-                      </button>
-                      <button onClick={cycleSleepTimer} title="Sleep timer">
-                        <Icon name="clock" size={14} />
-                      </button>
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
+            <div className="hud-tools">
               <div className="hud-tools-tray" role="toolbar" aria-label="Quick tools">
                 <button
                   className={'hud-svg-btn' + (dspPreset !== 'normal' ? ' active pill' : '')}

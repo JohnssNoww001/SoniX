@@ -58,7 +58,7 @@
 - **OBS overlay** — built-in "now playing" overlay server for streamers, ready to add as a transparent Browser Source
 - **Discord Rich Presence** — let friends see exactly what you're listening to
 - **Global hotkeys** — control playback from anywhere, even when SoniX is in the background
-- **System tray** — minimizes to the tray with song-change notifications
+- **System tray** — left-click opens a dedicated player flyout; right-click offers the full app, player flyout, and quit
 - **Start with Windows** — launch automatically when you boot up
 - **Backup & restore** — one-click export/import of your entire setup
 - **Lyric cards** — export gorgeous shareable lyric images

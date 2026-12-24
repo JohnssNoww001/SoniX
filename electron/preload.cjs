@@ -15,14 +15,12 @@ contextBridge.exposeInMainWorld('sonix', {
   // Tray, notifications, lyric cards, Discord
   saveLyricCard: (bytes, name) => ipcRenderer.invoke('card:save', bytes, name),
   setExtrasOptions: (o) => ipcRenderer.send('extras:options', o),
-  getTrayControlCenter: () => ipcRenderer.invoke('tray:control-center:get'),
-  onTrayControlCenter: (cb) => {
-    const handler = (_e, open) => cb(open)
-    ipcRenderer.on('tray:control-center', handler)
-    return () => ipcRenderer.removeListener('tray:control-center', handler)
+  publishTrayState: (state) => ipcRenderer.send('tray:publish-state', state),
+  onTrayCommand: (cb) => {
+    const handler = (_e, command) => cb(command)
+    ipcRenderer.on('tray:command', handler)
+    return () => ipcRenderer.removeListener('tray:command', handler)
   },
-  closeTrayControlCenter: () => ipcRenderer.send('tray:control-center:close'),
-  showMainWindow: () => ipcRenderer.send('tray:show-main'),
   trackChanged: (info) => ipcRenderer.send('extras:track', info),
   discordConnect: (clientId) => ipcRenderer.send('discord:connect', clientId),
   discordActivity: (a) => ipcRenderer.send('discord:activity', a),
@@ -49,4 +47,16 @@ contextBridge.exposeInMainWorld('sonix', {
   completeLastFmAuth: () => ipcRenderer.invoke('lastfm:complete-auth'),
   disconnectLastFm: () => ipcRenderer.invoke('lastfm:disconnect'),
   scrobbleLastFm: (track) => ipcRenderer.invoke('lastfm:scrobble', track),
+})
+
+contextBridge.exposeInMainWorld('sonixTray', {
+  getState: () => ipcRenderer.invoke('tray:get-state'),
+  onState: (cb) => {
+    const handler = (_e, state) => cb(state)
+    ipcRenderer.on('tray:state', handler)
+    return () => ipcRenderer.removeListener('tray:state', handler)
+  },
+  command: (command) => ipcRenderer.send('tray:command', command),
+  openMain: () => ipcRenderer.send('tray:show-main'),
+  close: () => ipcRenderer.send('tray:close'),
 })
