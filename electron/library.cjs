@@ -279,6 +279,25 @@ function registerLibrary(getWin) {
     saveLib()
     return lib
   })
+
+  ipcMain.handle('lib:findMissing', async () => {
+    const missing = []
+    for (const t of lib.tracks) {
+      try {
+        await fs.promises.access(t.path, fs.constants.R_OK)
+      } catch {
+        missing.push(t.id)
+      }
+    }
+    return missing
+  })
+
+  ipcMain.handle('lib:removeTracks', (_e, ids) => {
+    const drop = new Set(Array.isArray(ids) ? ids : [])
+    lib.tracks = lib.tracks.filter((t) => !drop.has(t.id))
+    saveLib()
+    return lib
+  })
 }
 
 module.exports = { registerLibraryScheme, registerLibrary, getArtForPath }

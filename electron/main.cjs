@@ -1,4 +1,4 @@
-const { app, BrowserWindow, shell } = require('electron')
+const { app, BrowserWindow, shell, ipcMain, session } = require('electron')
 const path = require('path')
 const fs = require('fs')
 const http = require('http')
@@ -9,6 +9,7 @@ const ytSearch = require('yt-search')
 const { registerLibraryScheme, registerLibrary, getArtForPath } = require('./library.cjs')
 const { earlySetup, setupExtras } = require('./extras.cjs')
 const { registerOverlay } = require('./overlay.cjs')
+const { registerParty } = require('./party.cjs')
 
 const APP_VERSION = '1.0.0'
 const YTDLP_PATH = path.join(__dirname, 'yt-dlp.exe')
@@ -28,6 +29,198 @@ let downloadingYtDlp = null
 let mainWin = null
 earlySetup(() => mainWin)
 let isMiniMode = false
+
+async function getFolderStats(dir) {
+  let bytes = 0
+  let count = 0
+  try {
+    const entries = await fs.promises.readdir(dir, { withFileTypes: true })
+    for (const e of entries) {
+      if (!e.isFile()) continue
+      try {
+        const st = await fs.promises.stat(path.join(dir, e.name))
+        bytes += st.size
+        count += 1
+      } catch {}
+    }
+  } catch {}
+  return { bytes, count }
+}
+
+async function getCacheInfo() {
+  const downloads = await getFolderStats(DOWNLOADS_DIR)
+  let appCacheBytes = 0
+  try {
+    appCacheBytes = await session.defaultSession.getCacheSize()
+  } catch {}
+  return {
+    downloadsDir: DOWNLOADS_DIR,
+    downloadsBytes: downloads.bytes,
+    downloadsCount: downloads.count,
+    appCacheBytes,
+    streamCount: streamCache.size,
+    searchCount: searchCache.size,
+  }
+}
+
+const activeDownloads = new Map()
+let activeUpdaterReq = null
+
+function downloadUrlWithProgress(remoteUrl, destPath, onProgress, signal, redirectsLeft = 5) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(new Error('Canceled'))
+    if (redirectsLeft <= 0) return reject(new Error('Too many redirects'))
+    const client = remoteUrl.startsWith('https') ? https : http
+    const headers = {
+      'User-Agent':
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+    }
+    const req = client.get(remoteUrl, { headers }, (res) => {
+      if (
+        (res.statusCode === 301 ||
+          res.statusCode === 302 ||
+          res.statusCode === 307 ||
+          res.statusCode === 308) &&
+        res.headers.location
+      ) {
+        res.resume()
+        return resolve(
+          downloadUrlWithProgress(res.headers.location, destPath, onProgress, signal, redirectsLeft - 1)
+        )
+      }
+      if (res.statusCode !== 200 && res.statusCode !== 206) {
+        res.resume()
+        return reject(new Error(`HTTP ${res.statusCode}`))
+      }
+      const total = Number(res.headers['content-length']) || 0
+      let got = 0
+      const file = fs.createWriteStream(destPath)
+      res.on('data', (chunk) => {
+        got += chunk.length
+        if (onProgress) onProgress(got, total)
+      })
+      res.pipe(file)
+      file.on('finish', () => file.close(() => resolve(destPath)))
+      file.on('error', (err) => {
+        fs.unlink(destPath, () => {})
+        reject(err)
+      })
+    })
+    if (signal) {
+      signal.addEventListener('abort', () => {
+        req.destroy()
+        fs.unlink(destPath, () => {})
+        reject(new Error('Canceled'))
+      }, { once: true })
+    }
+    req.on('error', reject)
+  })
+}
+
+function registerPhase3Handlers() {
+  ipcMain.handle('dl:start', async (e, job) => {
+    const id = String(job?.id || Date.now())
+    const format = ['m4a', 'mp3', 'opus'].includes(job?.format) ? job.format : 'm4a'
+    const safeTitle = String(job?.title || job?.q || 'track')
+      .replace(/[<>:"/\\|?*\x00-\x1F]+/g, '')
+      .trim()
+      .slice(0, 80) || 'track'
+    const fileName = `${safeTitle}.${format === 'opus' ? 'webm' : format}`
+    const destPath = path.join(DOWNLOADS_DIR, fileName)
+    const ctl = new AbortController()
+    activeDownloads.set(id, ctl)
+    try {
+      const directUrl = await resolveDirectUrl({
+        q: job?.q,
+        vidId: job?.videoId,
+        targetDur: 0,
+        isVideo: false,
+      })
+      if (!directUrl) throw new Error('Could not resolve audio stream')
+      await downloadUrlWithProgress(
+        directUrl,
+        destPath,
+        (got, total) => {
+          const pct = total > 0 ? Math.min(99, Math.round((got / total) * 100)) : 50
+          if (!e.sender.isDestroyed()) e.sender.send('dl:progress', { id, progress: pct, got, total })
+        },
+        ctl.signal
+      )
+      return { ok: true, id, file: fileName, folder: DOWNLOADS_DIR }
+    } catch (err) {
+      return { ok: false, id, error: err?.message || String(err) }
+    } finally {
+      activeDownloads.delete(id)
+    }
+  })
+
+  ipcMain.handle('dl:cancel', (_e, id) => {
+    const ctl = activeDownloads.get(String(id))
+    if (ctl) {
+      ctl.abort()
+      activeDownloads.delete(String(id))
+      return true
+    }
+    return false
+  })
+
+  ipcMain.handle('updater:download', async (e, exeUrl, fileName) => {
+    if (!exeUrl || !/^https:\/\//i.test(exeUrl)) return { ok: false, error: 'Invalid update URL' }
+    const safe = String(fileName || 'SoniX-Setup.exe').replace(/[<>:"/\\|?*\x00-\x1F]+/g, '') || 'SoniX-Setup.exe'
+    const dest = path.join(app.getPath('downloads'), safe)
+    const ctl = new AbortController()
+    activeUpdaterReq = ctl
+    try {
+      await downloadUrlWithProgress(
+        exeUrl,
+        dest,
+        (got, total) => {
+          const pct = total > 0 ? Math.min(100, Math.round((got / total) * 100)) : 50
+          if (!e.sender.isDestroyed()) e.sender.send('updater:progress', { progress: pct, got, total })
+        },
+        ctl.signal
+      )
+      return { ok: true, filePath: dest }
+    } catch (err) {
+      return { ok: false, error: err?.message || String(err) }
+    } finally {
+      activeUpdaterReq = null
+    }
+  })
+
+  ipcMain.handle('updater:install', (_e, filePath) => {
+    if (!filePath || !fs.existsSync(filePath)) return false
+    shell.openPath(filePath)
+    return true
+  })
+}
+function registerCacheHandlers() {
+  ipcMain.handle('cache:info', () => getCacheInfo())
+  ipcMain.handle('cache:clear', async (_e, mode) => {
+    if (mode === 'stream' || mode === 'all') {
+      streamCache.clear()
+      searchCache.clear()
+    }
+    if (mode === 'art' || mode === 'all') {
+      try {
+        await session.defaultSession.clearCache()
+      } catch {}
+    }
+    return getCacheInfo()
+  })
+  ipcMain.handle('cache:enforceCap', async (_e, capMb) => {
+    const cap = Number(capMb) || 0
+    if (cap > 0) {
+      try {
+        const bytes = await session.defaultSession.getCacheSize()
+        if (bytes > cap * 1024 * 1024) {
+          await session.defaultSession.clearCache()
+        }
+      } catch {}
+    }
+    return getCacheInfo()
+  })
+}
 
 function ensureYtDlp() {
   if (fs.existsSync(YTDLP_PATH)) return Promise.resolve(YTDLP_PATH)
@@ -693,6 +886,9 @@ registerLibraryScheme()
 
 app.whenReady().then(() => {
   registerLibrary(() => mainWin)
+  registerCacheHandlers()
+  registerPhase3Handlers()
+  registerParty()
   startLocalAudioServer()
   createWindow()
   setupExtras(mainWin)

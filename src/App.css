@@ -1369,6 +1369,191 @@ html, body, #root {
   margin-right: 6px;
 }
 
+/* ================= Liquid Glass player bar (themes 1/6/8) ================= */
+/* The library positions itself as a floating pill centered on a point (top/left 50% +
+   translate(-50%, -50%)). The dock keeps the pill docked: shell stays in flow, the library's
+   underlay/rim layers become absolute overlays, and `translate: 50% 0` cancels the hardcoded
+   horizontal -50% (the vertical -50% collapses to 0 because top/left are overridden to auto). */
+.lg-dock {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  filter: drop-shadow(0 18px 40px rgba(0, 0, 0, 0.45));
+}
+.lg-dock > div:not(.lg-dock-art):not(.lg-dock-shell),
+.lg-dock > span {
+  position: absolute !important;
+  top: 0 !important;
+  left: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  translate: 50% 0;
+  border-radius: 999px;
+}
+.lg-dock > .lg-dock-shell {
+  translate: 50% 0;
+}
+.lg-dock > .lg-dock-shell > .glass {
+  gap: 10px !important;
+  padding: 10px 18px !important;
+  background: rgba(255, 255, 255, 0.055);
+  border-radius: 999px !important;
+  box-shadow: none !important;
+  overflow: visible !important;
+  transition: none !important;
+}
+/* Very see-through glass: the inline SVG filter (edge bending + chromatic rim) from the
+   library stays untouched; only its blur density is overridden so the tuner drives it live. */
+.lg-dock .glass__warp {
+  border-radius: 999px;
+  backdrop-filter: blur(var(--gblur, 22px)) saturate(130%) !important;
+}
+.lg-dock-shell > .glass > div:last-child {
+  font: inherit !important;
+  text-shadow: none !important;
+}
+/* Blurred album-art backdrop behind the glass (sampled by the backdrop-filter) */
+.lg-dock-art {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  overflow: hidden;
+  background-size: cover;
+  background-position: center;
+  transform: scale(1.35);
+  filter: blur(24px) saturate(1.3) brightness(0.85);
+  opacity: 0.85;
+  pointer-events: none;
+}
+/* The pill chrome now comes from the glass itself */
+.lg-dock .ib-pill-bar {
+  background: none;
+  border: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  padding: 0;
+}
+/* Track box pinned to a fixed width: liquid-glass-react only re-measures on resize, so the
+   glass shell is re-keyed on measured width changes instead of trusting variable widths. */
+.lg-dock .ib-track-box {
+  width: 320px;
+  min-width: 320px;
+  max-width: 320px;
+}
+/* Jelly buttons: icons grow smoothly as the cursor reaches them, then wobble on click.
+   --gb (bounce strength, 0.5–2) scales every overshoot. */
+@keyframes lgJelly {
+  0% { transform: scale(1, 1); }
+  28% { transform: scale(calc(1 + 0.26 * var(--gb)), calc(1 - 0.16 * var(--gb))); }
+  48% { transform: scale(calc(1 - 0.12 * var(--gb)), calc(1 + 0.12 * var(--gb))); }
+  68% { transform: scale(calc(1 + 0.07 * var(--gb)), calc(1 - 0.06 * var(--gb))); }
+  85% { transform: scale(calc(1 - 0.03 * var(--gb)), calc(1 + 0.03 * var(--gb))); }
+  100% { transform: scale(1, 1); }
+}
+.lg-dock .ib-ctl,
+.lg-dock .ib-ico-btn,
+.lg-dock .ib-sub-btn {
+  transition:
+    transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1),
+    opacity 0.2s ease,
+    color 0.2s ease,
+    background 0.25s ease,
+    border-color 0.25s ease;
+}
+.lg-dock .ib-ctl:hover,
+.lg-dock .ib-ico-btn:hover,
+.lg-dock .ib-sub-btn:hover {
+  transform: scale(calc(1 + 0.16 * var(--gb, 1)));
+}
+.lg-dock .ib-ctl:active,
+.lg-dock .ib-ico-btn:active,
+.lg-dock .ib-sub-btn:active {
+  animation: lgJelly 0.55s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+/* Liquid glass tuner popover */
+.glass-tuner-btn {
+  position: absolute;
+  right: -38px;
+  bottom: 12px;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(16, 12, 10, 0.72);
+  color: rgba(255, 255, 255, 0.65);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: all 0.25s ease;
+}
+.glass-tuner-btn:hover,
+.glass-tuner-btn.on {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.glass-tuner {
+  position: absolute;
+  right: -30px;
+  bottom: 48px;
+  width: 230px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: rgba(16, 12, 10, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(18px);
+  z-index: 650;
+}
+.gt-title {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-bottom: 8px;
+}
+.gt-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 7px 0;
+}
+.gt-name {
+  width: 52px;
+  font-size: 11.5px;
+  opacity: 0.75;
+  flex: none;
+}
+.gt-row input[type='range'] {
+  flex: 1;
+  accent-color: var(--accent);
+  height: 3px;
+}
+.gt-val {
+  width: 40px;
+  text-align: right;
+  font-size: 10.5px;
+  font-family: 'JetBrains Mono', monospace;
+  opacity: 0.7;
+  flex: none;
+}
+.gt-reset {
+  margin-top: 8px;
+  width: 100%;
+  padding: 5px 0;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+  font-size: 11px;
+  cursor: pointer;
+}
+.gt-reset:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
 .ib-pill-bar {
   display: flex;
   align-items: center;

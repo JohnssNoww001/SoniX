@@ -215,6 +215,54 @@ function loadIcon() {
   return nativeImage.createEmpty()
 }
 
+// ───────────────────────── Windows taskbar thumbnail icons (16x16 BGRA raw bitmaps) ─────────────────────────
+function makeThumbarIcon(kind) {
+  const size = 16
+  const buf = Buffer.alloc(size * size * 4, 0)
+  const setPx = (x, y, a = 255) => {
+    if (x < 0 || y < 0 || x >= size || y >= size) return
+    const i = (y * size + x) * 4
+    // Electron createFromBitmap uses BGRA byte order on Windows
+    buf[i] = 255
+    buf[i + 1] = 255
+    buf[i + 2] = 255
+    buf[i + 3] = Math.max(buf[i + 3], a)
+  }
+  const rect = (x0, y0, x1, y1) => {
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) setPx(x, y, 255)
+    }
+  }
+  const triRight = (xStart, xEnd, yMid) => {
+    const w = xEnd - xStart
+    for (let dx = 0; dx <= w; dx++) {
+      const half = Math.round(((w - dx) / w) * 5)
+      for (let y = yMid - half; y <= yMid + half; y++) setPx(xStart + dx, y, 255)
+    }
+  }
+  const triLeft = (xStart, xEnd, yMid) => {
+    const w = xEnd - xStart
+    for (let dx = 0; dx <= w; dx++) {
+      const half = Math.round((dx / w) * 5)
+      for (let y = yMid - half; y <= yMid + half; y++) setPx(xStart + dx, y, 255)
+    }
+  }
+
+  if (kind === 'prev') {
+    rect(3, 3, 4, 12)
+    triLeft(5, 12, 7)
+  } else if (kind === 'next') {
+    triRight(3, 10, 7)
+    rect(11, 3, 12, 12)
+  } else if (kind === 'play') {
+    triRight(4, 12, 7)
+  } else if (kind === 'pause') {
+    rect(4, 3, 6, 12)
+    rect(9, 3, 11, 12)
+  }
+  return nativeImage.createFromBitmap(buf, { width: size, height: size })
+}
+
 function setupExtras(win) {
   app.setAppUserModelId(APP_ID)
 
@@ -223,6 +271,7 @@ function setupExtras(win) {
   let tray = null
   let balloonShown = false
   let lastNotified = ''
+  let isPlaying = false
   const appIcon = loadIcon()
   const discord = new DiscordPresence()
 
@@ -235,6 +284,35 @@ function setupExtras(win) {
   const cmd = (c) => {
     if (win && !win.isDestroyed()) win.webContents.send('media:cmd', c)
   }
+
+  // Windows taskbar thumbnail toolbar (Prev / Play-Pause / Next)
+  const thumbarIcons =
+    process.platform === 'win32'
+      ? {
+          prev: makeThumbarIcon('prev'),
+          play: makeThumbarIcon('play'),
+          pause: makeThumbarIcon('pause'),
+          next: makeThumbarIcon('next'),
+        }
+      : null
+  const updateThumbar = () => {
+    if (process.platform !== 'win32' || !thumbarIcons || !win || win.isDestroyed()) return
+    try {
+      win.setThumbarButtons([
+        { tooltip: 'Previous', icon: thumbarIcons.prev, click: () => cmd('prev') },
+        {
+          tooltip: isPlaying ? 'Pause' : 'Play',
+          icon: isPlaying ? thumbarIcons.pause : thumbarIcons.play,
+          click: () => cmd('toggle'),
+        },
+        { tooltip: 'Next', icon: thumbarIcons.next, click: () => cmd('next') },
+      ])
+    } catch {}
+  }
+  win.on('show', updateThumbar)
+  win.on('restore', updateThumbar)
+  win.webContents.on('did-finish-load', updateThumbar)
+  updateThumbar()
 
   // Tray icon
   if (!appIcon.isEmpty()) {
@@ -294,6 +372,11 @@ function setupExtras(win) {
     if (!o) return
     opts.closeToTray = !!o.closeToTray
     opts.notify = !!o.notify
+  })
+
+  ipcMain.on('extras:playing', (_e, playing) => {
+    isPlaying = !!playing
+    updateThumbar()
   })
 
   ipcMain.on('extras:track', async (_e, info) => {
@@ -415,6 +498,38 @@ function setupExtras(win) {
         title: 'Import SoniX backup',
         properties: ['openFile'],
         filters: [{ name: 'SoniX Backup', extensions: ['json'] }],
+      })
+      if (r.canceled || !r.filePaths.length) return { ok: false, canceled: true }
+      const content = await fs.promises.readFile(r.filePaths[0], 'utf8')
+      return { ok: true, filePath: r.filePaths[0], content }
+    } catch (e) {
+      return { ok: false, error: (e && e.message) || String(e) }
+    }
+  })
+
+  // ───────────────────────── Playlist import / export (.m3u, .m3u8, .pls) ─────────────────────────
+  ipcMain.handle('playlist:saveFile', async (_e, content, defaultName) => {
+    try {
+      const safe = String(defaultName || 'playlist.m3u8').replace(/[\\/:*?"<>|]/g, '').slice(0, 120) || 'playlist.m3u8'
+      const r = await dialog.showSaveDialog(win, {
+        title: 'Export playlist',
+        defaultPath: path.join(app.getPath('music'), safe),
+        filters: [{ name: 'M3U8 Playlist', extensions: ['m3u8', 'm3u'] }],
+      })
+      if (r.canceled || !r.filePath) return { ok: false, canceled: true }
+      await fs.promises.writeFile(r.filePath, String(content ?? ''), 'utf8')
+      return { ok: true, filePath: r.filePath }
+    } catch (e) {
+      return { ok: false, error: (e && e.message) || String(e) }
+    }
+  })
+
+  ipcMain.handle('playlist:openFile', async () => {
+    try {
+      const r = await dialog.showOpenDialog(win, {
+        title: 'Import playlist (.m3u, .m3u8, .pls)',
+        properties: ['openFile'],
+        filters: [{ name: 'Playlists', extensions: ['m3u', 'm3u8', 'pls'] }],
       })
       if (r.canceled || !r.filePaths.length) return { ok: false, canceled: true }
       const content = await fs.promises.readFile(r.filePaths[0], 'utf8')

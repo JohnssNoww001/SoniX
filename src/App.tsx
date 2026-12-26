@@ -1,6 +1,32 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
+import LiquidGlass from 'liquid-glass-react'
 import './App.css'
+import {
+  buildSmartPlaylists,
+  canDecodeWaveform,
+  detectSilenceBounds,
+  exportM3u,
+  findDuplicateGroups,
+  groupByAlbum,
+  groupByArtist,
+  loadTrims,
+  matchEntryToLocal,
+  parsePlaylistText,
+  saveTrims,
+  WaveformBar,
+  type TrackGroup,
+  type TrackTrim,
+} from './phase2'
+import {
+  loadWrappedLog,
+  recordWrappedPlay,
+  saveWrappedLog,
+  WrappedModal,
+  type DownloadJob,
+  type PartyStatus,
+  type WrappedLog,
+} from './phase3'
 
 const APP_VERSION = '1.0.0'
 
@@ -164,6 +190,64 @@ const AbLoopButton = ({ abLoop, onCycle }: { abLoop: { a: number | null; b: numb
     <span className="ab-tag">A·B</span>
   </button>
 )
+
+// Liquid-glass dock (themes 1/6/8): wraps the player pill in real edge-refraction glass with a
+// blurred album-art backdrop. The library hardcodes a floating centered placement, so the dock
+// cancels its -50% offset with `translate: 50%` (see CSS) and takes its size from the pill.
+// liquid-glass-react only re-measures on window resize, so the dock re-mounts it whenever the
+// pill's measured width changes (song titles change the width).
+const GlassDock = ({
+  bend,
+  bounce,
+  blur,
+  art,
+  children,
+}: {
+  bend: number
+  bounce: number
+  blur: number
+  art: string
+  children: React.ReactNode
+}) => {
+  const wrapRef = useRef<HTMLDivElement>(null)
+  const [w, setW] = useState(0)
+  const key = Math.round(w / 2)
+  useEffect(() => {
+    const el = wrapRef.current
+    if (!el) return
+    const glass = el.querySelector<HTMLElement>(':scope > .lg-dock-shell > .glass')
+    if (!glass) return
+    const ro = new ResizeObserver((entries) => {
+      const cw = entries[0]?.contentRect.width ?? 0
+      if (cw > 0) setW((p) => (Math.abs(p - cw) > 1 ? cw : p))
+    })
+    ro.observe(glass)
+    return () => ro.disconnect()
+  }, [key])
+  return (
+    <div className="lg-dock" ref={wrapRef} style={{ '--gb': bounce, '--gblur': `${8 + blur * 40}px` } as React.CSSProperties}>
+      <div
+        className="lg-dock-art"
+        style={{ backgroundImage: art ? `url("${art}")` : undefined, opacity: art ? undefined : 0.3 }}
+      />
+      <LiquidGlass
+        key={key}
+        className="lg-dock-shell"
+        mode="prominent"
+        displacementScale={bend}
+        blurAmount={0.1}
+        saturation={125}
+        aberrationIntensity={2}
+        elasticity={0.15}
+        cornerRadius={999}
+        padding="0"
+        style={{ position: 'relative', top: 'auto', left: 'auto' }}
+      >
+        {children}
+      </LiquidGlass>
+    </div>
+  )
+}
 
 type Track = {
   id: string
@@ -932,13 +1016,14 @@ const DEFAULT_ACCENT_SWATCHES = [
   '#6366f1', '#4aa8ff', '#38d9a9', '#4ade80', '#facc15',
 ]
 
-// Only local-library files, blob files and 30-second previews may crossfade
+// Local-library files, blob files, 30-second previews, and pre-warmed YouTube streams may crossfade
 function isCrossfadeEligible(t: Track | null | undefined): boolean {
   if (!t) return false
   const s = t.src || ''
   return (
     s.startsWith('sonix-media://local/') ||
     s.startsWith('blob:') ||
+    s.startsWith('http://127.0.0.1:45678/yt') ||
     /audio-ssl\.itunes\.apple\.com/i.test(s)
   )
 }
@@ -993,17 +1078,52 @@ function loadSyncOffsets(): Record<string, number> {
 }
 
 // ── Local music library (Electron only: exposed by electron/preload.cjs) ──
-type LibTrack = { id: string; path: string; title: string; artist: string; album: string; dur: number }
+type LibTrack = { id: string; path: string; title: string; artist: string; album: string; dur: number; mtime?: number; size?: number }
 type LibState = { roots: string[]; tracks: LibTrack[] }
+type CacheInfo = {
+  downloadsDir: string
+  downloadsBytes: number
+  downloadsCount: number
+  appCacheBytes: number
+  streamCount: number
+  searchCount: number
+}
+function fmtBytes(bytes: number): string {
+  if (!bytes || bytes <= 0) return '0 B'
+  const units = ['B', 'KB', 'MB', 'GB']
+  const i = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)))
+  const v = bytes / Math.pow(1024, i)
+  return `${v >= 100 || i === 0 ? Math.round(v) : v.toFixed(1)} ${units[i]}`
+}
+
 type SonixApi = {
   getLibrary: () => Promise<LibState>
   pickLibraryFolder: () => Promise<LibState>
   scanLibrary: () => Promise<LibState>
   removeLibraryFolder: (p: string) => Promise<LibState>
+  findMissingLibraryTracks: () => Promise<string[]>
+  removeLibraryTracks: (ids: string[]) => Promise<LibState>
+  savePlaylistFile: (content: string, name?: string) => Promise<{ ok: boolean; canceled?: boolean; filePath?: string; error?: string }>
+  openPlaylistFile: () => Promise<{ ok: boolean; canceled?: boolean; filePath?: string; content?: string; error?: string }>
   onLibraryProgress: (cb: (d: { done: number; total: number }) => void) => () => void
   saveLyricCard: (bytes: Uint8Array, name: string) => Promise<string>
   setExtrasOptions: (o: { closeToTray: boolean; notify: boolean }) => void
+  setPlayingState: (playing: boolean) => void
   trackChanged: (info: { title: string; artist: string; art: string }) => void
+  getCacheInfo: () => Promise<CacheInfo>
+  clearCache: (mode: 'stream' | 'art' | 'all') => Promise<CacheInfo>
+  enforceCacheCap: (capMb: number) => Promise<CacheInfo>
+  // Phase 3: Download manager, in-app updater, Listen Together (Party Room)
+  startDownload: (job: { id: string; title: string; q: string; videoId?: string; format: 'm4a' | 'mp3' | 'opus' }) => Promise<{ ok: boolean; id: string; file?: string; folder?: string; error?: string }>
+  cancelDownload: (id: string) => Promise<boolean>
+  onDownloadProgress: (cb: (d: { id: string; progress: number; got: number; total: number }) => void) => () => void
+  downloadUpdate: (url: string, name?: string) => Promise<{ ok: boolean; filePath?: string; error?: string }>
+  installUpdate: (filePath: string) => Promise<boolean>
+  onUpdateProgress: (cb: (d: { progress: number; got: number; total: number }) => void) => () => void
+  hostParty: (code?: string) => Promise<{ ok: boolean } & PartyStatus>
+  stopParty: () => Promise<PartyStatus>
+  getPartyStatus: () => Promise<PartyStatus>
+  broadcastParty: (state: { track: Track | null; playing: boolean; position: number }) => void
   discordConnect: (clientId: string) => void
   discordActivity: (a: DiscordActivity | null) => void
   onMediaCommand: (cb: (cmd: MediaCommand) => void) => () => void
@@ -1525,6 +1645,9 @@ export default function App() {
   const analyserRef = useRef<AnalyserNode | null>(null)
   const bassFilterRef = useRef<BiquadFilterNode | null>(null)
   const trebleFilterRef = useRef<BiquadFilterNode | null>(null)
+  const mediaSrcRef = useRef<MediaElementAudioSourceNode | null>(null)
+  const compressorRef = useRef<DynamicsCompressorNode | null>(null)
+  const makeupGainRef = useRef<GainNode | null>(null)
 
   const [themeId, setThemeId] = useState<ThemeId>((savedPrefs.themeId as ThemeId) || 3)
 
@@ -1592,7 +1715,13 @@ export default function App() {
   const [libTracks, setLibTracks] = useState<LibTrack[]>([])
   const [libScan, setLibScan] = useState<{ done: number; total: number } | null>(null)
   const [libQuery, setLibQuery] = useState('')
-  const [libTab, setLibTab] = useState<'songs' | 'playlists' | 'favorites' | 'history'>('songs')
+  const [libTab, setLibTab] = useState<'songs' | 'artists' | 'albums' | 'playlists' | 'favorites' | 'history' | 'cleanup'>('songs')
+  const [openGroupKey, setOpenGroupKey] = useState<string | null>(null)
+  const [missingIds, setMissingIds] = useState<string[]>([])
+  const [trims, setTrims] = useState<Record<string, TrackTrim>>(loadTrims)
+  const trimsRef = useRef(trims)
+  trimsRef.current = trims
+  const ytPrewarmedRef = useRef<string>('')
   const [playlists, setPlaylists] = useState<Playlist[]>(loadPlaylists)
   const [playStats, setPlayStats] = useState<PlayStats>(loadPlayStats)
   const lastCountedRef = useRef<{ id: string; at: number } | null>(null)
@@ -1628,6 +1757,17 @@ export default function App() {
   const [overlayOn, setOverlayOn] = useState<boolean>(savedPrefs.overlayOn ?? false)
   const [overlayStatus, setOverlayStatus] = useState<{ running: boolean; url: string; error?: string } | null>(null)
   const [crossfade, setCrossfade] = useState<number>(typeof savedPrefs.crossfade === 'number' ? savedPrefs.crossfade : 0)
+  // Phase 1: Audio output device, Smart Volume Normalization, Smart Cache Manager
+  const [normalizeOn, setNormalizeOn] = useState<boolean>(savedPrefs.normalizeOn ?? false)
+  const [outputDeviceId, setOutputDeviceId] = useState<string>(typeof savedPrefs.outputDeviceId === 'string' ? savedPrefs.outputDeviceId : '')
+  const [outputDevices, setOutputDevices] = useState<{ deviceId: string; label: string }[]>([])
+  const [cacheCapMb, setCacheCapMb] = useState<number>(typeof savedPrefs.cacheCapMb === 'number' ? savedPrefs.cacheCapMb : 500)
+  const [cacheInfo, setCacheInfo] = useState<CacheInfo | null>(null)
+  // Liquid glass player bar (themes 1/6/8): blur density, edge bending, button bounce
+  const [glassTunerOpen, setGlassTunerOpen] = useState(false)
+  const [glassBlur, setGlassBlur] = useState<number>(typeof savedPrefs.glassBlur === 'number' ? savedPrefs.glassBlur : 0.35)
+  const [glassBend, setGlassBend] = useState<number>(typeof savedPrefs.glassBend === 'number' ? savedPrefs.glassBend : 55)
+  const [glassBounce, setGlassBounce] = useState<number>(typeof savedPrefs.glassBounce === 'number' ? savedPrefs.glassBounce : 1.15)
 
   const [helpOpen, setHelpOpen] = useState(false)
   const mediaCmdRef = useRef<(c: MediaCommand) => void>(() => {})
@@ -1639,6 +1779,13 @@ export default function App() {
     if (!q) return libTracks
     return libTracks.filter((t) => `${t.title} ${t.artist} ${t.album}`.toLowerCase().includes(q))
   }, [libTracks, libQuery])
+  const artistGroups = useMemo(() => groupByArtist(libTracks, libArt), [libTracks])
+  const albumGroups = useMemo(() => groupByAlbum(libTracks, libArt), [libTracks])
+  const smartPlaylists = useMemo(
+    () => buildSmartPlaylists(libTracks, playStats, libToTrack),
+    [libTracks, playStats]
+  )
+  const duplicateGroups = useMemo(() => findDuplicateGroups(libTracks), [libTracks])
   // Top tracks: play counts merged with live library tracks (fresh art/src) and history snapshots
   const topTracks = useMemo(() => {
     const byId = new Map<string, Track>()
@@ -1699,10 +1846,24 @@ export default function App() {
   // Settings & GitHub Updater Modal state
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsTab, setSettingsTab] = useState<'general' | 'style' | 'system' | 'storage' | 'updates'>('general')
-  const [ghRepo, setGhRepo] = useState(savedPrefs.ghRepo || 'JohnssNoww001/ibaila')
+  const [ghRepo, setGhRepo] = useState(savedPrefs.ghRepo || 'JohnssNoww001/SoniX')
   const [updateStatus, setUpdateStatus] = useState<'idle' | 'checking' | 'latest' | 'available' | 'error'>('idle')
   const [latestRelease, setLatestRelease] = useState<{ tag: string; notes: string; url: string; exeUrl?: string } | null>(null)
+  const [updateDlPct, setUpdateDlPct] = useState<number | null>(null)
+  const [updateDlPath, setUpdateDlPath] = useState<string>('')
   const [downloadsFolder, setDownloadsFolder] = useState('Local Offline Library')
+
+  // Phase 3: SoniX Wrapped, Offline Download Manager, Listen Together (Party Room)
+  const [wrappedLog, setWrappedLog] = useState<WrappedLog>(loadWrappedLog)
+  const [wrappedAutoShow, setWrappedAutoShow] = useState<boolean>(savedPrefs.wrappedAutoShow ?? false)
+  const [wrappedOpen, setWrappedOpen] = useState<boolean>(Boolean(savedPrefs.wrappedAutoShow))
+  const [dlFormat, setDlFormat] = useState<'m4a' | 'mp3' | 'opus'>('m4a')
+  const [dlJobs, setDlJobs] = useState<DownloadJob[]>([])
+  const [partyStatus, setPartyStatus] = useState<PartyStatus>({ hosting: false })
+  const [partyJoinUrl, setPartyJoinUrl] = useState('')
+  const [partyJoinCode, setPartyJoinCode] = useState('')
+  const [partyJoined, setPartyJoined] = useState(false)
+  const partyEsRef = useRef<EventSource | null>(null)
 
   useEffect(() => {
     fetch('http://127.0.0.1:45678/window?action=status')
@@ -1746,11 +1907,105 @@ export default function App() {
     setTimeout(() => setToastMsg((cur) => (cur === text ? '' : cur)), 3800)
   }
 
-  // Web Audio API safe initialization (kept decoupled from <audio> to prevent CORS silent audio muting)
+  // Web Audio API graph for Smart Volume Normalization (safe because all SoniX audio sources send CORS headers)
   function ensureWebAudioGraph() {
-    // No-op: Do NOT call createMediaElementSource on the audio element.
-    // The native HTMLAudioElement outputs directly to system speakers.
+    const a = audioRef.current
+    if (!a) return
+    if (audioCtxRef.current) {
+      if (audioCtxRef.current.state === 'suspended') {
+        audioCtxRef.current.resume().catch(() => {})
+      }
+      return
+    }
+    try {
+      const Ctx = window.AudioContext || (window as any).webkitAudioContext
+      if (!Ctx) return
+      const ctx = new Ctx()
+      const src = ctx.createMediaElementSource(a)
+      const comp = ctx.createDynamicsCompressor()
+      const gain = ctx.createGain()
+      comp.threshold.value = 0
+      comp.knee.value = 0
+      comp.ratio.value = 1
+      comp.attack.value = 0.005
+      comp.release.value = 0.25
+      gain.gain.value = 1
+      src.connect(comp)
+      comp.connect(gain)
+      gain.connect(ctx.destination)
+      audioCtxRef.current = ctx
+      mediaSrcRef.current = src
+      compressorRef.current = comp
+      makeupGainRef.current = gain
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {})
+    } catch (e) {
+      console.warn('Web Audio normalization init failed:', e)
+    }
   }
+
+  // Apply Smart Volume Normalization settings in real time (lazy-inits AudioContext only when enabled)
+  useEffect(() => {
+    if (normalizeOn && !audioCtxRef.current) {
+      ensureWebAudioGraph()
+    }
+    const comp = compressorRef.current
+    const gain = makeupGainRef.current
+    const ctx = audioCtxRef.current
+    if (!comp || !gain || !ctx) return
+    const now = ctx.currentTime
+    if (normalizeOn) {
+      comp.threshold.setTargetAtTime(-24, now, 0.05)
+      comp.knee.setTargetAtTime(18, now, 0.05)
+      comp.ratio.setTargetAtTime(6, now, 0.05)
+      comp.attack.setTargetAtTime(0.005, now, 0.05)
+      comp.release.setTargetAtTime(0.25, now, 0.05)
+      gain.gain.setTargetAtTime(1.22, now, 0.05)
+    } else {
+      comp.threshold.setTargetAtTime(0, now, 0.05)
+      comp.knee.setTargetAtTime(0, now, 0.05)
+      comp.ratio.setTargetAtTime(1, now, 0.05)
+      gain.gain.setTargetAtTime(1, now, 0.05)
+    }
+  }, [normalizeOn, playingTrack?.id])
+
+  // Enumerate available audio output devices (speakers, headsets, DACs)
+  useEffect(() => {
+    const md = navigator.mediaDevices
+    if (!md?.enumerateDevices) return
+    let cancelled = false
+    const refresh = () => {
+      md.enumerateDevices()
+        .then((list) => {
+          if (cancelled) return
+          const outs = list
+            .filter((d) => d.kind === 'audiooutput')
+            .map((d, i) => ({
+              deviceId: d.deviceId,
+              label: d.label || (d.deviceId === 'default' ? 'System Default' : `Output Device ${i + 1}`),
+            }))
+          setOutputDevices(outs)
+        })
+        .catch(() => {})
+    }
+    refresh()
+    md.addEventListener?.('devicechange', refresh)
+    return () => {
+      cancelled = true
+      md.removeEventListener?.('devicechange', refresh)
+    }
+  }, [settingsOpen])
+
+  // Route playback to the selected audio output device
+  useEffect(() => {
+    const a = audioRef.current as any
+    if (!a?.setSinkId) return
+    a.setSinkId(outputDeviceId || '').catch(() => {
+      if (outputDeviceId) {
+        setOutputDeviceId('')
+        a.setSinkId('').catch(() => {})
+      }
+    })
+  }, [outputDeviceId, playingTrack?.id])
 
   // Update Bass & Treble BiquadFilters in real time
   useEffect(() => {
@@ -1851,6 +2106,13 @@ export default function App() {
         startWithWindows: loginEnabled,
         overlayOn,
         crossfade,
+        normalizeOn,
+        outputDeviceId,
+        cacheCapMb,
+        wrappedAutoShow,
+        glassBlur,
+        glassBend,
+        glassBounce,
       })
     )
   }, [
@@ -1873,6 +2135,9 @@ export default function App() {
     idleHide,
     closeToTray,
     notifyOn,
+    glassBlur,
+    glassBend,
+    glassBounce,
     discordOn,
     discordId,
     ghRepo,
@@ -1880,6 +2145,10 @@ export default function App() {
     loginEnabled,
     overlayOn,
     crossfade,
+    normalizeOn,
+    outputDeviceId,
+    cacheCapMb,
+    wrappedAutoShow,
   ])
 
   useEffect(() => {
@@ -1969,6 +2238,143 @@ export default function App() {
   useEffect(() => {
     window.sonix?.setExtrasOptions({ closeToTray, notify: notifyOn })
   }, [closeToTray, notifyOn])
+
+  // Keep Windows taskbar thumbnail play/pause button in sync
+  useEffect(() => {
+    window.sonix?.setPlayingState?.(playing)
+  }, [playing])
+
+  // Refresh cache stats when opening Storage settings & enforce cache size cap
+  useEffect(() => {
+    const api = window.sonix
+    if (!api?.enforceCacheCap) return
+    api.enforceCacheCap(cacheCapMb).then(setCacheInfo).catch(() => {})
+  }, [cacheCapMb])
+
+  useEffect(() => {
+    if (!settingsOpen || settingsTab !== 'storage') return
+    window.sonix?.getCacheInfo?.().then(setCacheInfo).catch(() => {})
+  }, [settingsOpen, settingsTab])
+
+  // Subscribe to Download Manager & In-App Updater progress events
+  useEffect(() => {
+    const api = window.sonix
+    if (!api) return
+    const offDl = api.onDownloadProgress?.((d) => {
+      setDlJobs((cur) => cur.map((j) => (j.id === d.id ? { ...j, progress: d.progress } : j)))
+    })
+    const offUp = api.onUpdateProgress?.((d) => {
+      setUpdateDlPct(d.progress)
+    })
+    api.getPartyStatus?.().then(setPartyStatus).catch(() => {})
+    return () => {
+      offDl?.()
+      offUp?.()
+      partyEsRef.current?.close()
+    }
+  }, [])
+
+  // Broadcast playback state when hosting a Listen Together (Party Room)
+  useEffect(() => {
+    if (!partyStatus.hosting || !window.sonix?.broadcastParty) return
+    window.sonix.broadcastParty({
+      track: playingTrack ? sanitizeSnapshot(playingTrack) : null,
+      playing,
+      position: Math.round(time),
+    })
+  }, [partyStatus.hosting, playingTrack?.id, playing, Math.floor(time / 5)])
+
+  async function queueDownload(t: Track, fmtOverride?: 'm4a' | 'mp3' | 'opus') {
+    const format = fmtOverride || dlFormat
+    const id = `dl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+    const job: DownloadJob = {
+      id,
+      title: t.title,
+      artist: t.artist,
+      q: `${t.artist} - ${t.title}`,
+      videoId: t.videoId,
+      format,
+      status: 'downloading',
+      progress: 0,
+    }
+    setDlJobs((cur) => [job, ...cur])
+    if (!window.sonix?.startDownload) {
+      downloadCurrentTrack()
+      return
+    }
+    showToast(`Downloading "${t.title}" (.${format})…`)
+    const res = await window.sonix.startDownload({
+      id,
+      title: `${t.artist} - ${t.title}`,
+      q: job.q,
+      videoId: job.videoId,
+      format,
+    })
+    setDlJobs((cur) =>
+      cur.map((j) =>
+        j.id === id
+          ? {
+              ...j,
+              status: res.ok ? 'done' : res.error === 'Canceled' ? 'canceled' : 'error',
+              progress: res.ok ? 100 : j.progress,
+              file: res.file,
+              error: res.error,
+            }
+          : j
+      )
+    )
+    if (res.ok) showToast(`Saved ${res.file}`)
+    else if (res.error !== 'Canceled') showToast(`Download failed: ${res.error || 'Unknown error'}`)
+  }
+
+  function joinPartyRoom() {
+    const base = partyJoinUrl.trim().replace(/\/+$/, '')
+    const code = partyJoinCode.trim().toUpperCase()
+    if (!base || !code) return showToast('Enter host URL and room code')
+    partyEsRef.current?.close()
+    try {
+      const es = new EventSource(`${base}/events?code=${encodeURIComponent(code)}`)
+      es.addEventListener('state', (ev) => {
+        try {
+          const data = JSON.parse((ev as MessageEvent).data)
+          setPartyJoined(true)
+          if (data.track && data.track.id && data.track.id !== playingTrack?.id) {
+            const tr: Track = {
+              ...data.track,
+              src: data.track.src || (data.track.videoId
+                ? `http://127.0.0.1:45678/yt?id=${data.track.videoId}&dur=${data.track.dur || 0}`
+                : `http://127.0.0.1:45678/yt?q=${enc(data.track.searchQ || `${data.track.artist} - ${data.track.title}`)}&dur=${data.track.dur || 0}`),
+              vidSrc: data.track.vidSrc || '',
+            }
+            playTrack(tr)
+          }
+          const a = audioRef.current
+          if (a) {
+            if (typeof data.position === 'number' && Math.abs(a.currentTime - data.position) > 6) {
+              try { a.currentTime = data.position } catch {}
+            }
+            if (data.playing && a.paused) a.play().catch(() => {})
+            else if (!data.playing && !a.paused) a.pause()
+          }
+        } catch {}
+      })
+      es.onerror = () => {
+        setPartyJoined(false)
+        showToast('Party Room connection lost or invalid code')
+      }
+      partyEsRef.current = es
+      showToast('Joined Listen Together room!')
+    } catch {
+      showToast('Could not connect to Party Room')
+    }
+  }
+
+  function leavePartyRoom() {
+    partyEsRef.current?.close()
+    partyEsRef.current = null
+    setPartyJoined(false)
+    showToast('Left Party Room')
+  }
 
   useEffect(() => {
     const api = window.sonix
@@ -2316,15 +2722,8 @@ export default function App() {
         }
       }
 
-      // A-B loop: jump back to A as soon as playback reaches B
-      if (a && playing && !crossfadingRef.current) {
-        const ab = abLoopRef.current
-        if (ab.a !== null && ab.b !== null && a.currentTime >= ab.b) {
-          try {
-            a.currentTime = ab.a
-          } catch {}
-        }
-      }
+      // A-B loop check (precise while the window is visible; timeupdate covers minimized/occluded)
+      enforceAbLoop()
 
       if (playing && a) {
         const curTime = a.currentTime
@@ -2586,6 +2985,9 @@ export default function App() {
     tail.volume = a.volume
     tail.playbackRate = a.playbackRate
     ;(tail as any).preservesPitch = (a as any).preservesPitch
+    if (outputDeviceId && (tail as any).setSinkId) {
+      ;(tail as any).setSinkId(outputDeviceId).catch(() => {})
+    }
     fadeAudioRef.current = tail
     crossfadingRef.current = true
     tail.play().catch(() => {})
@@ -2621,6 +3023,11 @@ export default function App() {
       try {
         localStorage.setItem(LS_PLAY_STATS, JSON.stringify(next))
       } catch {}
+      return next
+    })
+    setWrappedLog((wl) => {
+      const next = recordWrappedPlay(wl, t)
+      saveWrappedLog(next)
       return next
     })
   }
@@ -2919,6 +3326,59 @@ export default function App() {
 
   function cycleRepeatMode() {
     setRepeatMode((prev) => (prev === 'off' ? 'all' : prev === 'all' ? 'one' : 'off'))
+  }
+
+  // Pre-warm the next YouTube stream ~15s before the current track ends so crossfade starts immediately
+  useEffect(() => {
+    if (crossfade <= 0 || !playing || !playingTrack || !duration) return
+    const rem = duration - time
+    if (rem > Math.max(crossfade + 12, 16) || rem <= 0.5) return
+    const nx = computeAutoNext()
+    if (!nx || nx.track.id === playingTrack.id) return
+    const s = nx.track.src || ''
+    if (!s.startsWith('http://127.0.0.1:45678/yt')) return
+    if (ytPrewarmedRef.current === nx.track.id) return
+    ytPrewarmedRef.current = nx.track.id
+    const ctl = new AbortController()
+    fetch(s, { headers: { Range: 'bytes=0-65535' }, signal: ctl.signal }).catch(() => {})
+    return () => ctl.abort()
+  }, [Math.floor(time), duration, crossfade, playing, playingTrack?.id])
+
+  // Apply per-track trim start when a track begins
+  useEffect(() => {
+    const t = playingTrack
+    const a = audioRef.current
+    if (!t || !a) return
+    const tr = trimsRef.current[t.id]
+    if (!tr || !tr.start || tr.start <= 0) return
+    const onMeta = () => {
+      if (a.currentTime < tr.start - 0.5) {
+        try { a.currentTime = tr.start } catch {}
+      }
+    }
+    a.addEventListener('loadedmetadata', onMeta, { once: true })
+    if (a.readyState >= 1) onMeta()
+    return () => a.removeEventListener('loadedmetadata', onMeta)
+  }, [playingTrack?.id])
+
+  // Jump back to A as soon as playback reaches B, and enforce per-track outro trim.
+  function enforceAbLoop() {
+    const a = audioRef.current
+    if (!a || a.paused || crossfadingRef.current) return
+    const ab = abLoopRef.current
+    if (ab.a !== null && ab.b !== null && a.currentTime >= ab.b) {
+      try {
+        a.currentTime = ab.a
+      } catch {}
+      return
+    }
+    const cur = playingTrack
+    if (cur) {
+      const tr = trimsRef.current[cur.id]
+      if (tr && tr.end !== null && tr.end > 0 && a.currentTime >= tr.end) {
+        playNext(true)
+      }
+    }
   }
 
   function cycleAbLoop() {
@@ -3909,11 +4369,13 @@ export default function App() {
 
       <audio
         ref={audioRef}
+        crossOrigin="anonymous"
         onPlay={() => {
           setPlaying(true)
           setLoadingAudio(false)
         }}
         onPause={() => setPlaying(false)}
+        onTimeUpdate={enforceAbLoop}
         onEnded={() => playNext(true)}
       />
 
@@ -4133,6 +4595,70 @@ export default function App() {
                   />
                   <span>Analog Vinyl Pitch Shift (Drop pitch when slowed down)</span>
                 </label>
+
+                {playingTrack && (
+                  <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid rgba(255,255,255,0.1)' }}>
+                    <div className="sm-sub" style={{ marginBottom: 8 }}>
+                      Intro / Outro Trimmer — {playingTrack.title}
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                      <button
+                        className="top-pill"
+                        onClick={() => {
+                          const cur = trims[playingTrack.id] || { start: 0, end: null }
+                          const next = { ...trims, [playingTrack.id]: { ...cur, start: Math.max(0, Math.round(time * 10) / 10) } }
+                          setTrims(next)
+                          saveTrims(next)
+                          showToast(`Trim start set to ${fmtPad(time)}`)
+                        }}
+                      >
+                        Set Start ({fmtPad(trims[playingTrack.id]?.start || 0)})
+                      </button>
+                      <button
+                        className="top-pill"
+                        onClick={() => {
+                          const cur = trims[playingTrack.id] || { start: 0, end: null }
+                          const next = { ...trims, [playingTrack.id]: { ...cur, end: Math.max(0, Math.round(time * 10) / 10) } }
+                          setTrims(next)
+                          saveTrims(next)
+                          showToast(`Trim end set to ${fmtPad(time)}`)
+                        }}
+                      >
+                        Set End ({trims[playingTrack.id]?.end ? fmtPad(trims[playingTrack.id].end!) : 'Full'})
+                      </button>
+                      {canDecodeWaveform(playingTrack.src) && (
+                        <button
+                          className="top-pill active"
+                          onClick={async () => {
+                            showToast('Analyzing silence…')
+                            const b = await detectSilenceBounds(playingTrack.src)
+                            if (!b) return showToast('No trimmable silence detected')
+                            const next = { ...trims, [playingTrack.id]: b }
+                            setTrims(next)
+                            saveTrims(next)
+                            showToast(`Auto-trimmed silence: ${fmtPad(b.start)} → ${fmtPad(b.end)}`)
+                          }}
+                        >
+                          Auto-Trim Silence
+                        </button>
+                      )}
+                      {trims[playingTrack.id] && (
+                        <button
+                          className="top-pill"
+                          onClick={() => {
+                            const next = { ...trims }
+                            delete next[playingTrack.id]
+                            setTrims(next)
+                            saveTrims(next)
+                            showToast('Trim cleared for this track')
+                          }}
+                        >
+                          Clear Trim
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
             </motion.div>
           </motion.div>
@@ -4293,6 +4819,41 @@ export default function App() {
                       onChange={(e) => setIdleHide(e.target.checked)}
                     />
                   </label>
+
+                  <div className="set-section-label"><span>Audio Engine</span></div>
+                  <label className="set-toggle-row">
+                    <div>
+                      <div className="st-name title-with-icon"><Icon name="sliders" size={14} /> Smart Volume Normalization</div>
+                      <div className="st-desc">Gently levels loud YouTube tracks and quiet local files using a Web Audio compressor</div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={normalizeOn}
+                      onChange={(e) => setNormalizeOn(e.target.checked)}
+                    />
+                  </label>
+
+                  <div className="set-toggle-row">
+                    <div>
+                      <div className="st-name title-with-icon"><Icon name="volume" size={14} /> Audio Output Device</div>
+                      <div className="st-desc">Route SoniX audio to a specific speaker or headset independently of Windows default</div>
+                    </div>
+                    <select
+                      className="set-input"
+                      style={{ minWidth: 190, maxWidth: 260 }}
+                      value={outputDeviceId}
+                      onChange={(e) => setOutputDeviceId(e.target.value)}
+                    >
+                      <option value="">System Default</option>
+                      {outputDevices
+                        .filter((d) => d.deviceId !== 'default')
+                        .map((d) => (
+                          <option key={d.deviceId} value={d.deviceId}>
+                            {d.label}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
 
                   {window.sonix && (
                     <>
@@ -4645,6 +5206,87 @@ export default function App() {
                     </div>
                   </div>
 
+                  <div className="storage-box">
+                    <div className="st-name title-with-icon"><Icon name="radio" size={14} /> Listen Together (Party Room)</div>
+                    <div className="st-desc">
+                      Host a local Wi-Fi / LAN room so friends can sync playback with you in real time (port 45680).
+                    </div>
+                    <div className="set-actions-row" style={{ marginTop: 10 }}>
+                      {partyStatus.hosting ? (
+                        <>
+                          <code className="storage-path" style={{ margin: 0, flex: 1 }}>
+                            {partyStatus.url} · Code: {partyStatus.roomCode} · {partyStatus.listeners || 0} listening
+                          </code>
+                          <button
+                            className="top-pill"
+                            onClick={async () => {
+                              const st = await window.sonix?.stopParty?.()
+                              if (st) setPartyStatus(st)
+                              showToast('Party Room stopped')
+                            }}
+                          >
+                            Stop Room
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          className="top-pill active"
+                          onClick={async () => {
+                            const res = await window.sonix?.hostParty?.()
+                            if (res?.ok) {
+                              setPartyStatus(res)
+                              showToast(`Hosting room ${res.roomCode}!`)
+                            } else {
+                              showToast(res?.error || 'Could not start Party Room')
+                            }
+                          }}
+                        >
+                          <Icon name="radio" size={13} /> Host Party Room
+                        </button>
+                      )}
+                    </div>
+                    <div className="fsm-row" style={{ marginTop: 10 }}>
+                      <input
+                        className="search-input"
+                        placeholder="Host URL (e.g. http://192.168.1.5:45680)"
+                        value={partyJoinUrl}
+                        onChange={(e) => setPartyJoinUrl(e.target.value)}
+                      />
+                      <input
+                        className="search-input"
+                        style={{ maxWidth: 110 }}
+                        placeholder="Code"
+                        value={partyJoinCode}
+                        onChange={(e) => setPartyJoinCode(e.target.value.toUpperCase())}
+                      />
+                      {partyJoined ? (
+                        <button className="top-pill" onClick={leavePartyRoom}>Leave</button>
+                      ) : (
+                        <button className="top-pill active" onClick={joinPartyRoom}>Join</button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="storage-box">
+                    <div className="st-name title-with-icon"><Icon name="sparkles" size={14} /> SoniX Wrapped</div>
+                    <div className="st-desc">
+                      View your listening minutes, daily streak, top artists/albums, and 24-hour heatmap, or save a shareable recap card.
+                    </div>
+                    <div className="set-actions-row" style={{ marginTop: 10 }}>
+                      <button className="top-pill active" onClick={() => { setSettingsOpen(false); setWrappedOpen(true) }}>
+                        Open SoniX Wrapped
+                      </button>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, opacity: 0.85 }}>
+                        <input
+                          type="checkbox"
+                          checked={wrappedAutoShow}
+                          onChange={(e) => setWrappedAutoShow(e.target.checked)}
+                        />
+                        Auto-show on startup
+                      </label>
+                    </div>
+                  </div>
+
                   <div className="storage-box set-danger-box">
                     <div className="st-name title-with-icon"><Icon name="trash" size={14} /> Reset Everything</div>
                     <div className="st-desc">
@@ -4681,27 +5323,170 @@ export default function App() {
                       <button className="top-pill active" onClick={() => sendWindowCmd('open-downloads')}>
                         <Icon name="folder" size={13} /> Open Downloads Folder in Explorer
                       </button>
-                      <button className="top-pill" onClick={downloadCurrentTrack}>
-                        <Icon name="download" size={13} /> Download Current Song (.m4a)
+                      <select
+                        className="set-input"
+                        style={{ minWidth: 88 }}
+                        value={dlFormat}
+                        onChange={(e) => setDlFormat(e.target.value as 'm4a' | 'mp3' | 'opus')}
+                      >
+                        <option value="m4a">.m4a</option>
+                        <option value="mp3">.mp3</option>
+                        <option value="opus">.opus</option>
+                      </select>
+                      <button
+                        className="top-pill"
+                        onClick={() => {
+                          if (!playingTrack) return showToast('Play a song first to download it')
+                          queueDownload(playingTrack)
+                        }}
+                      >
+                        <Icon name="download" size={13} /> Queue Current Song
                       </button>
                     </div>
+                    {dlJobs.length > 0 && (
+                      <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <span style={{ fontSize: 11, fontWeight: 700, opacity: 0.65 }}>DOWNLOAD QUEUE ({dlJobs.length})</span>
+                          <button
+                            className="top-pill"
+                            style={{ fontSize: 11, padding: '3px 8px' }}
+                            onClick={() => setDlJobs((cur) => cur.filter((j) => j.status === 'downloading'))}
+                          >
+                            Clear Finished
+                          </button>
+                        </div>
+                        {dlJobs.map((j) => (
+                          <div key={j.id} style={{ padding: '8px 10px', borderRadius: 10, background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.08)' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 4 }}>
+                              <span style={{ fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                {j.title} <span style={{ opacity: 0.55 }}>(.{j.format})</span>
+                              </span>
+                              <span style={{ opacity: 0.75, marginLeft: 8 }}>
+                                {j.status === 'downloading' ? `${j.progress}%` : j.status.toUpperCase()}
+                              </span>
+                            </div>
+                            <div style={{ height: 4, borderRadius: 999, background: 'rgba(255,255,255,0.1)', overflow: 'hidden' }}>
+                              <div
+                                style={{
+                                  height: '100%',
+                                  width: `${j.progress}%`,
+                                  background: j.status === 'error' ? '#f87171' : 'var(--accent, #ff7b24)',
+                                  transition: 'width 0.2s linear',
+                                }}
+                              />
+                            </div>
+                            {j.status === 'downloading' && (
+                              <button
+                                className="top-pill"
+                                style={{ fontSize: 10, padding: '2px 7px', marginTop: 5 }}
+                                onClick={() => window.sonix?.cancelDownload?.(j.id)}
+                              >
+                                Cancel
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
                   <div className="storage-box">
-                    <div className="st-name title-with-icon"><Icon name="zap" size={14} /> Stream &amp; Search Cache</div>
+                    <div className="st-name title-with-icon"><Icon name="zap" size={14} /> Smart Cache Manager</div>
                     <div className="st-desc">
-                      Clear cached YouTube Music stream URLs if a song ever stops loading.
+                      Monitor disk usage for cached artwork, HTTP responses, and in-memory YouTube stream URLs.
                     </div>
-                    <button
-                      className="top-pill"
-                      style={{ marginTop: 8 }}
-                      onClick={() => {
-                        sendWindowCmd('clear-cache')
-                        showToast('Cleared stream and search cache!')
-                      }}
-                    >
-                      <Icon name="trash" size={13} /> Clear Stream Cache
-                    </button>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 10, marginTop: 12 }}>
+                      <div style={{ padding: '10px 12px', borderRadius: 10, background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.08)' }}>
+                        <div style={{ fontSize: 11, opacity: 0.65 }}>Downloads</div>
+                        <div style={{ fontSize: 15, fontWeight: 700, marginTop: 2 }}>
+                          {cacheInfo ? fmtBytes(cacheInfo.downloadsBytes) : '—'}
+                        </div>
+                        <div style={{ fontSize: 11, opacity: 0.55 }}>
+                          {cacheInfo ? `${cacheInfo.downloadsCount} file${cacheInfo.downloadsCount === 1 ? '' : 's'}` : ''}
+                        </div>
+                      </div>
+                      <div style={{ padding: '10px 12px', borderRadius: 10, background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.08)' }}>
+                        <div style={{ fontSize: 11, opacity: 0.65 }}>Art &amp; App Cache</div>
+                        <div style={{ fontSize: 15, fontWeight: 700, marginTop: 2 }}>
+                          {cacheInfo ? fmtBytes(cacheInfo.appCacheBytes) : '—'}
+                        </div>
+                        <div style={{ fontSize: 11, opacity: 0.55 }}>
+                          {cacheCapMb > 0 ? `Cap: ${cacheCapMb} MB` : 'Unlimited'}
+                        </div>
+                      </div>
+                      <div style={{ padding: '10px 12px', borderRadius: 10, background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.08)' }}>
+                        <div style={{ fontSize: 11, opacity: 0.65 }}>Stream URLs</div>
+                        <div style={{ fontSize: 15, fontWeight: 700, marginTop: 2 }}>
+                          {cacheInfo ? cacheInfo.streamCount + cacheInfo.searchCount : '—'}
+                        </div>
+                        <div style={{ fontSize: 11, opacity: 0.55 }}>
+                          {cacheInfo ? `${cacheInfo.streamCount} stream · ${cacheInfo.searchCount} search` : ''}
+                        </div>
+                      </div>
+                    </div>
+
+                    {cacheCapMb > 0 && cacheInfo && (
+                      <div style={{ marginTop: 12 }}>
+                        <div style={{ height: 6, borderRadius: 999, background: 'rgba(255,255,255,0.1)', overflow: 'hidden' }}>
+                          <div
+                            style={{
+                              height: '100%',
+                              width: `${Math.min(100, (cacheInfo.appCacheBytes / (cacheCapMb * 1024 * 1024)) * 100).toFixed(1)}%`,
+                              background: 'var(--accent, #ff7b24)',
+                              borderRadius: 999,
+                              transition: 'width 0.25s ease',
+                            }}
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="set-toggle-row" style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid rgba(255,255,255,0.08)' }}>
+                      <div>
+                        <div className="st-name">Auto-Cap Art &amp; App Cache</div>
+                        <div className="st-desc">Automatically clears cached images when size exceeds this limit</div>
+                      </div>
+                      <select
+                        className="set-input"
+                        style={{ minWidth: 130 }}
+                        value={cacheCapMb}
+                        onChange={(e) => setCacheCapMb(Number(e.target.value))}
+                      >
+                        <option value={0}>Unlimited</option>
+                        <option value={100}>100 MB</option>
+                        <option value={250}>250 MB</option>
+                        <option value={500}>500 MB</option>
+                        <option value={1024}>1 GB</option>
+                        <option value={2048}>2 GB</option>
+                      </select>
+                    </div>
+
+                    <div className="set-actions-row" style={{ marginTop: 10 }}>
+                      <button
+                        className="top-pill"
+                        onClick={async () => {
+                          if (window.sonix?.clearCache) {
+                            setCacheInfo(await window.sonix.clearCache('stream'))
+                          } else {
+                            sendWindowCmd('clear-cache')
+                          }
+                          showToast('Cleared stream and search cache!')
+                        }}
+                      >
+                        <Icon name="trash" size={13} /> Clear Stream Cache
+                      </button>
+                      <button
+                        className="top-pill"
+                        onClick={async () => {
+                          if (window.sonix?.clearCache) {
+                            setCacheInfo(await window.sonix.clearCache('art'))
+                            showToast('Cleared art & app cache!')
+                          }
+                        }}
+                      >
+                        <Icon name="refresh" size={13} /> Clear Art Cache
+                      </button>
+                    </div>
                   </div>
                 </div>
               )}
@@ -4718,7 +5503,7 @@ export default function App() {
                         className="search-input"
                         value={ghRepo}
                         onChange={(e) => setGhRepo(e.target.value)}
-                        placeholder="e.g. JohnssNoww001/ibaila"
+                        placeholder="e.g. JohnssNoww001/SoniX"
                       />
                       <button className="top-pill active" onClick={checkForGitHubUpdates}>
                         <Icon name="refresh" size={13} /> Check for Updates
@@ -4742,14 +5527,48 @@ export default function App() {
                         </div>
                         <pre className="release-notes">{latestRelease.notes}</pre>
                         <div className="set-actions-row">
-                          <button
-                            className="top-pill active"
-                            onClick={() =>
-                              sendWindowCmd('open-url', latestRelease.exeUrl || latestRelease.url)
-                            }
-                          >
-                            <Icon name="download" size={13} /> Download Latest Release (.exe)
-                          </button>
+                          {latestRelease.exeUrl && window.sonix?.downloadUpdate ? (
+                            updateDlPath ? (
+                              <button
+                                className="top-pill active"
+                                onClick={() => window.sonix?.installUpdate?.(updateDlPath)}
+                              >
+                                <Icon name="check" size={13} /> Launch Installer ({latestRelease.tag})
+                              </button>
+                            ) : (
+                              <button
+                                className="top-pill active"
+                                disabled={updateDlPct !== null}
+                                onClick={async () => {
+                                  setUpdateDlPct(0)
+                                  const res = await window.sonix?.downloadUpdate?.(
+                                    latestRelease.exeUrl!,
+                                    `SoniX-Setup-${latestRelease.tag}.exe`
+                                  )
+                                  if (res?.ok && res.filePath) {
+                                    setUpdateDlPath(res.filePath)
+                                    setUpdateDlPct(100)
+                                    showToast('Update downloaded — ready to install!')
+                                  } else {
+                                    setUpdateDlPct(null)
+                                    showToast(`Update download failed: ${res?.error || 'Error'}`)
+                                  }
+                                }}
+                              >
+                                <Icon name="download" size={13} />{' '}
+                                {updateDlPct !== null ? `Downloading… ${updateDlPct}%` : 'Download & Install In-App'}
+                              </button>
+                            )
+                          ) : (
+                            <button
+                              className="top-pill active"
+                              onClick={() =>
+                                sendWindowCmd('open-url', latestRelease.exeUrl || latestRelease.url)
+                              }
+                            >
+                              <Icon name="download" size={13} /> Download Latest Release (.exe)
+                            </button>
+                          )}
                           <button
                             className="top-pill"
                             onClick={() => sendWindowCmd('open-url', latestRelease.url)}
@@ -4903,9 +5722,21 @@ export default function App() {
               <div className="lib-tabs">
                 <button
                   className={'lib-tab' + (libTab === 'songs' ? ' active' : '')}
-                  onClick={() => setLibTab('songs')}
+                  onClick={() => { setLibTab('songs'); setOpenGroupKey(null) }}
                 >
                   <Icon name="library" size={13} /> Songs
+                </button>
+                <button
+                  className={'lib-tab' + (libTab === 'artists' ? ' active' : '')}
+                  onClick={() => { setLibTab('artists'); setOpenGroupKey(null) }}
+                >
+                  <Icon name="mic" size={13} /> Artists ({artistGroups.length})
+                </button>
+                <button
+                  className={'lib-tab' + (libTab === 'albums' ? ' active' : '')}
+                  onClick={() => { setLibTab('albums'); setOpenGroupKey(null) }}
+                >
+                  <Icon name="disc" size={13} /> Albums ({albumGroups.length})
                 </button>
                 <button
                   className={'lib-tab' + (libTab === 'playlists' ? ' active' : '')}
@@ -4924,6 +5755,15 @@ export default function App() {
                   onClick={() => setLibTab('history')}
                 >
                   <Icon name="timer" size={13} /> History
+                </button>
+                <button
+                  className={'lib-tab' + (libTab === 'cleanup' ? ' active' : '')}
+                  onClick={() => {
+                    setLibTab('cleanup')
+                    window.sonix?.findMissingLibraryTracks?.().then(setMissingIds).catch(() => {})
+                  }}
+                >
+                  <Icon name="trash" size={13} /> Cleanup{duplicateGroups.length + missingIds.length > 0 ? ` (${duplicateGroups.length + missingIds.length})` : ''}
                 </button>
               </div>
 
@@ -4981,6 +5821,171 @@ export default function App() {
                 </>
               )}
 
+              {(libTab === 'artists' || libTab === 'albums') &&
+                (() => {
+                  const groups: TrackGroup[] = libTab === 'artists' ? artistGroups : albumGroups
+                  const active = openGroupKey ? groups.find((g) => g.key === openGroupKey) : null
+                  if (active) {
+                    return (
+                      <div className="lib-pl-detail">
+                        <div className="lib-pl-bar">
+                          <button className="lib-btn lib-back-btn" onClick={() => setOpenGroupKey(null)}>
+                            <Icon name="chevron-left" size={14} /> All {libTab}
+                          </button>
+                          <div className="lib-pl-title" title={active.name}>{active.name}</div>
+                          <button className="lib-btn accent" onClick={() => libPlay(active.tracks, 0)}>
+                            <Icon name="play" size={11} /> Play all
+                          </button>
+                          <button className="lib-btn" onClick={() => libPlay(active.tracks, 0, true)}>
+                            Shuffle
+                          </button>
+                        </div>
+                        <LibraryPanel
+                          tracks={active.tracks}
+                          onPlay={onLibPlay}
+                          onMenu={onLibMenu}
+                          empty="No songs in this group."
+                        />
+                      </div>
+                    )
+                  }
+                  return groups.length === 0 ? (
+                    <div className="lib-empty">Add a local music folder to browse by {libTab}.</div>
+                  ) : (
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))',
+                        gap: 12,
+                        padding: '12px 4px',
+                        overflowY: 'auto',
+                        flex: 1,
+                      }}
+                    >
+                      {groups.map((g) => (
+                        <button
+                          key={g.key}
+                          onClick={() => setOpenGroupKey(g.key)}
+                          style={{
+                            textAlign: 'left',
+                            background: 'rgba(255,255,255,0.05)',
+                            border: '1px solid rgba(255,255,255,0.09)',
+                            borderRadius: 12,
+                            padding: 10,
+                            color: '#fff',
+                            cursor: 'pointer',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 8,
+                          }}
+                        >
+                          <img
+                            src={g.art || FALLBACK_ART}
+                            alt=""
+                            loading="lazy"
+                            onError={(e) => { (e.currentTarget as HTMLImageElement).src = FALLBACK_ART }}
+                            style={{
+                              width: '100%',
+                              aspectRatio: '1 / 1',
+                              objectFit: 'cover',
+                              borderRadius: libTab === 'artists' ? '50%' : 8,
+                              background: 'rgba(255,255,255,0.06)',
+                            }}
+                          />
+                          <div>
+                            <div style={{ fontSize: 13, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                              {g.name}
+                            </div>
+                            <div style={{ fontSize: 11, opacity: 0.65, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                              {g.subtitle}
+                            </div>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )
+                })()}
+
+              {libTab === 'cleanup' && (
+                <div style={{ overflowY: 'auto', flex: 1, padding: '8px 2px', display: 'flex', flexDirection: 'column', gap: 14 }}>
+                  <div style={{ padding: 12, borderRadius: 12, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                      <div>
+                        <div style={{ fontSize: 14, fontWeight: 700 }}>Missing / Moved Files ({missingIds.length})</div>
+                        <div style={{ fontSize: 12, opacity: 0.65 }}>Tracks in your library whose files no longer exist on disk.</div>
+                      </div>
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <button
+                          className="lib-btn"
+                          onClick={async () => {
+                            const ids = (await window.sonix?.findMissingLibraryTracks?.()) || []
+                            setMissingIds(ids)
+                            showToast(ids.length ? `Found ${ids.length} missing file(s)` : 'No missing files found!')
+                          }}
+                        >
+                          Scan
+                        </button>
+                        {missingIds.length > 0 && (
+                          <button
+                            className="lib-btn accent"
+                            onClick={async () => {
+                              const lib = await window.sonix?.removeLibraryTracks?.(missingIds)
+                              if (lib) {
+                                setLibTracks(lib.tracks)
+                                setMissingIds([])
+                                showToast(`Removed ${missingIds.length} missing track(s)`)
+                              }
+                            }}
+                          >
+                            Remove All
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div style={{ padding: 12, borderRadius: 12, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.08)' }}>
+                    <div style={{ fontSize: 14, fontWeight: 700, marginBottom: 4 }}>Duplicate Tracks ({duplicateGroups.length} group{duplicateGroups.length === 1 ? '' : 's'})</div>
+                    <div style={{ fontSize: 12, opacity: 0.65, marginBottom: 10 }}>
+                      Same title, artist, and duration (±4s). Removing here removes the entry from SoniX’s library index only (keeps your file on disk).
+                    </div>
+                    {duplicateGroups.length === 0 ? (
+                      <div style={{ fontSize: 12, opacity: 0.6 }}>No duplicates detected in your local library.</div>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                        {duplicateGroups.map((grp, gi) => (
+                          <div key={gi} style={{ padding: 10, borderRadius: 10, background: 'rgba(0,0,0,0.22)', border: '1px solid rgba(255,255,255,0.06)' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                              <div style={{ fontSize: 13, fontWeight: 700 }}>
+                                {grp[0].title} — <span style={{ opacity: 0.7 }}>{grp[0].artist}</span> ({grp.length} copies)
+                              </div>
+                              <button
+                                className="lib-btn"
+                                onClick={async () => {
+                                  const dropIds = grp.slice(1).map((x) => x.id)
+                                  const lib = await window.sonix?.removeLibraryTracks?.(dropIds)
+                                  if (lib) {
+                                    setLibTracks(lib.tracks)
+                                    showToast(`Kept 1 copy, removed ${dropIds.length} duplicate entry(s)`)
+                                  }
+                                }}
+                              >
+                                Keep First
+                              </button>
+                            </div>
+                            {grp.map((item) => (
+                              <div key={item.id} style={{ fontSize: 11, opacity: 0.65, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                • {item.path} ({fmtPad(item.dur || 0)})
+                              </div>
+                            ))}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
               {libTab === 'playlists' &&
                 (() => {
                   const pl = openPlaylistId ? playlists.find((p) => p.id === openPlaylistId) : null
@@ -5014,6 +6019,18 @@ export default function App() {
                             onClick={() => playPlaylist(pl, true)}
                           >
                             Shuffle
+                          </button>
+                          <button
+                            className="lib-btn"
+                            disabled={!pl.tracks.length}
+                            title="Export playlist as .m3u8"
+                            onClick={async () => {
+                              const m3u = exportM3u(pl.name, pl.tracks, libTracks)
+                              const r = await window.sonix?.savePlaylistFile?.(m3u, `${pl.name}.m3u8`)
+                              if (r?.ok) showToast(`Exported "${pl.name}.m3u8"`)
+                            }}
+                          >
+                            Export .m3u8
                           </button>
                         </div>
                         {pl.tracks.length === 0 ? (
@@ -5106,7 +6123,56 @@ export default function App() {
                         <button className="lib-btn accent" onClick={createPlaylistFromInput}>
                           <Icon name="plus" size={13} /> New playlist
                         </button>
+                        <button
+                          className="lib-btn"
+                          title="Import .m3u, .m3u8, or .pls playlist"
+                          onClick={async () => {
+                            const r = await window.sonix?.openPlaylistFile?.()
+                            if (!r?.ok || !r.content) return
+                            const entries = parsePlaylistText(r.content)
+                            if (!entries.length) return showToast('No tracks found in playlist file')
+                            const matched: Track[] = []
+                            for (const e of entries) {
+                              const hit = matchEntryToLocal(e, libTracks)
+                              if (hit) matched.push(libToTrack(hit))
+                            }
+                            const baseName = (r.filePath || 'Imported Playlist').split(/[\\/]/).pop()?.replace(/\.[^.]+$/, '') || 'Imported Playlist'
+                            if (!matched.length) return showToast(`Parsed ${entries.length} tracks, none matched local library`)
+                            const np: Playlist = { id: `pl-${Date.now()}`, name: baseName, tracks: matched }
+                            setPlaylists((cur) => [np, ...cur])
+                            showToast(`Imported "${baseName}" (${matched.length}/${entries.length} matched locally)`)
+                          }}
+                        >
+                          Import .m3u
+                        </button>
                       </div>
+                      {smartPlaylists.length > 0 && (
+                        <div style={{ marginBottom: 12 }}>
+                          <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1, opacity: 0.55, textTransform: 'uppercase', margin: '4px 0 8px' }}>
+                            Smart Playlists (Auto)
+                          </div>
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 8 }}>
+                            {smartPlaylists.map((sp) => (
+                              <button
+                                key={sp.id}
+                                onClick={() => playTrackList(sp.tracks, 0)}
+                                style={{
+                                  textAlign: 'left',
+                                  padding: '9px 12px',
+                                  borderRadius: 10,
+                                  background: 'rgba(255,255,255,0.05)',
+                                  border: '1px solid rgba(255,255,255,0.09)',
+                                  color: '#fff',
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                <div style={{ fontSize: 12.5, fontWeight: 700 }}>{sp.name}</div>
+                                <div style={{ fontSize: 11, opacity: 0.6 }}>{sp.tracks.length} tracks · {sp.desc}</div>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                       {playlists.length === 0 ? (
                         <div className="lib-empty">
                           No playlists yet. Type a name above and click “New playlist”, or press “⋯” on any song and
@@ -6149,23 +7215,34 @@ export default function App() {
           {(themeId === 1 || themeId === 6 || themeId === 8) && (
             <div className="pill-top-scrubber-wrap">
               <span className="scrubber-time">{fmtPad(time)}</span>
-              <div
-                className="pill-scrubber-track"
-                onClick={(e) => {
-                  const rect = e.currentTarget.getBoundingClientRect()
-                  seekTo((e.clientX - rect.left) / rect.width)
-                }}
-                title="Click anywhere to seek"
-              >
+              {canDecodeWaveform(playingTrack?.src) ? (
+                <div style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center' }}>
+                  <WaveformBar
+                    trackId={playingTrack?.id}
+                    src={playingTrack?.src}
+                    progress={progress}
+                    onSeek={seekTo}
+                  />
+                </div>
+              ) : (
                 <div
-                  className="pill-scrubber-fill"
-                  style={{ width: `${progress * 100}%` }}
-                />
-                <div
-                  className="pill-scrubber-thumb"
-                  style={{ left: `${progress * 100}%` }}
-                />
-              </div>
+                  className="pill-scrubber-track"
+                  onClick={(e) => {
+                    const rect = e.currentTarget.getBoundingClientRect()
+                    seekTo((e.clientX - rect.left) / rect.width)
+                  }}
+                  title="Click anywhere to seek"
+                >
+                  <div
+                    className="pill-scrubber-fill"
+                    style={{ width: `${progress * 100}%` }}
+                  />
+                  <div
+                    className="pill-scrubber-thumb"
+                    style={{ left: `${progress * 100}%` }}
+                  />
+                </div>
+              )}
               <span className="scrubber-time">
                 -{fmtPad(Math.max(0, totalDur - time))}
               </span>
@@ -6173,7 +7250,9 @@ export default function App() {
           )}
 
           {themeId === 1 || themeId === 6 || themeId === 8 ? (
-            <div className="ib-pill-bar">
+            <>
+              <GlassDock bend={glassBend} bounce={glassBounce} blur={glassBlur} art={displayTrack ? getArtworkUrl(displayTrack) : ''}>
+                <div className="ib-pill-bar">
               <span className="rec-dot" />
               <button
                 className={'ib-ctl queue-mode-btn' + (shuffle ? ' active' : '')}
@@ -6251,7 +7330,51 @@ export default function App() {
                 <Icon name="panel" size={15} />
               </button>
               <VolumeControl volume={volume} muted={muted} onChange={changeVolume} onToggle={toggleMute} />
-            </div>
+                </div>
+              </GlassDock>
+              <button
+                className={'glass-tuner-btn' + (glassTunerOpen ? ' on' : '')}
+                onClick={() => setGlassTunerOpen((o) => !o)}
+                title="Liquid glass: blur, bending & bounce"
+              >
+                <Icon name="sparkles" size={13} />
+              </button>
+              {glassTunerOpen && (
+                <div className="glass-tuner" onClick={(e) => e.stopPropagation()}>
+                  <div className="gt-title">Liquid Glass</div>
+                  {(
+                    [
+                      ['Blur', glassBlur, setGlassBlur, 0, 1, 0.02, (v: number) => `${Math.round(v * 100)}%`],
+                      ['Bending', glassBend, setGlassBend, 0, 120, 2, (v: number) => `${Math.round(v)}`],
+                      ['Bounce', glassBounce, setGlassBounce, 0.5, 2, 0.05, (v: number) => `${v.toFixed(2)}×`],
+                    ] as [string, number, (v: number) => void, number, number, number, (v: number) => string][]
+                  ).map(([label, val, set, min, max, step, fmt]) => (
+                    <label className="gt-row" key={label}>
+                      <span className="gt-name">{label}</span>
+                      <input
+                        type="range"
+                        min={min}
+                        max={max}
+                        step={step}
+                        value={val}
+                        onChange={(e) => set(+e.target.value)}
+                      />
+                      <span className="gt-val">{fmt(val)}</span>
+                    </label>
+                  ))}
+                  <button
+                    className="gt-reset"
+                    onClick={() => {
+                      setGlassBlur(0.35)
+                      setGlassBend(55)
+                      setGlassBounce(1.15)
+                    }}
+                  >
+                    Reset
+                  </button>
+                </div>
+              )}
+            </>
           ) : (
             <div className="ib-minimal-bar">
               {themeId === 2 && displayTrack && (
@@ -6673,6 +7796,16 @@ export default function App() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      <WrappedModal
+        open={wrappedOpen}
+        onClose={() => setWrappedOpen(false)}
+        log={wrappedLog}
+        totalPlays={Object.values(playStats.plays).reduce((s, e) => s + e.n, 0)}
+        autoShow={wrappedAutoShow}
+        onToggleAutoShow={setWrappedAutoShow}
+        topTrackTitle={topTracks[0] ? `${topTracks[0].t.title} — ${topTracks[0].t.artist}` : undefined}
+      />
     </div>
   )
 }
