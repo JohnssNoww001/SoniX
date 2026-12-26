@@ -10,21 +10,16 @@ const { registerLibraryScheme, registerLibrary, getArtForPath } = require('./lib
 const { earlySetup, setupExtras } = require('./extras.cjs')
 const { registerOverlay } = require('./overlay.cjs')
 const { registerParty } = require('./party.cjs')
+const { registerLastFm } = require('./lastfm.cjs')
 
-const APP_VERSION = '1.0.0'
-const YTDLP_PATH = path.join(__dirname, 'yt-dlp.exe')
-const DOWNLOADS_DIR = path.join(__dirname, '../downloads')
-
-if (!fs.existsSync(DOWNLOADS_DIR)) {
-  try {
-    fs.mkdirSync(DOWNLOADS_DIR, { recursive: true })
-  } catch (e) {
-    console.error('Could not create downloads folder:', e)
-  }
-}
+const APP_VERSION = '1.1.1'
+const USER_DATA_DIR = app.getPath('userData')
+const YTDLP_PATH = path.join(USER_DATA_DIR, 'bin', 'yt-dlp.exe')
+const DOWNLOADS_DIR = path.join(USER_DATA_DIR, 'Downloads')
 
 const streamCache = new Map()
 const searchCache = new Map()
+const downloadJobs = new Map()
 let downloadingYtDlp = null
 let mainWin = null
 earlySetup(() => mainWin)
@@ -66,54 +61,112 @@ async function getCacheInfo() {
 const activeDownloads = new Map()
 let activeUpdaterReq = null
 
-function downloadUrlWithProgress(remoteUrl, destPath, onProgress, signal, redirectsLeft = 5) {
+function downloadUrlWithProgress(remoteUrl, destPath, onProgress, signal, redirectsLeft = 8) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(new Error('Canceled'))
     if (redirectsLeft <= 0) return reject(new Error('Too many redirects'))
-    const client = remoteUrl.startsWith('https') ? https : http
-    const headers = {
-      'User-Agent':
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+    let parsedUrl
+    try {
+      parsedUrl = new URL(remoteUrl)
+    } catch {
+      return reject(new Error('Invalid download URL'))
     }
+    const client = parsedUrl.protocol === 'https:' ? https : http
+    const headers = {
+      'User-Agent': 'SoniX-Desktop-Updater/1.0',
+      Accept: 'application/octet-stream, */*',
+    }
+    const partPath = `${destPath}.part`
+    let settled = false
+    const done = (err, result) => {
+      if (settled) return
+      settled = true
+      if (err) {
+        fs.unlink(partPath, () => {})
+        reject(err)
+      } else {
+        resolve(result)
+      }
+    }
+
     const req = client.get(remoteUrl, { headers }, (res) => {
       if (
         (res.statusCode === 301 ||
           res.statusCode === 302 ||
+          res.statusCode === 303 ||
           res.statusCode === 307 ||
           res.statusCode === 308) &&
         res.headers.location
       ) {
         res.resume()
+        const nextUrl = new URL(res.headers.location, remoteUrl).toString()
+        settled = true
         return resolve(
-          downloadUrlWithProgress(res.headers.location, destPath, onProgress, signal, redirectsLeft - 1)
+          downloadUrlWithProgress(nextUrl, destPath, onProgress, signal, redirectsLeft - 1)
         )
       }
       if (res.statusCode !== 200 && res.statusCode !== 206) {
         res.resume()
-        return reject(new Error(`HTTP ${res.statusCode}`))
+        return done(new Error(`HTTP ${res.statusCode}`))
       }
       const total = Number(res.headers['content-length']) || 0
       let got = 0
-      const file = fs.createWriteStream(destPath)
+      let lastPct = -1
+      let lastEmit = 0
+      const file = fs.createWriteStream(partPath)
+
       res.on('data', (chunk) => {
         got += chunk.length
-        if (onProgress) onProgress(got, total)
+        const now = Date.now()
+        const pct = total > 0 ? Math.min(99, Math.round((got / total) * 100)) : 50
+        if (onProgress && (pct !== lastPct || now - lastEmit >= 120)) {
+          lastPct = pct
+          lastEmit = now
+          onProgress(got, total, pct)
+        }
+      })
+      res.on('error', (err) => {
+        file.destroy()
+        done(err)
+      })
+      file.on('error', (err) => {
+        res.destroy()
+        done(err)
+      })
+      file.on('finish', () => {
+        file.close((closeErr) => {
+          if (closeErr) return done(closeErr)
+          fs.rename(partPath, destPath, (renErr) => {
+            if (renErr) {
+              // Cross-device fallback
+              fs.copyFile(partPath, destPath, (cpErr) => {
+                fs.unlink(partPath, () => {})
+                if (cpErr) return done(cpErr)
+                if (onProgress) onProgress(got, total || got, 100)
+                done(null, destPath)
+              })
+              return
+            }
+            if (onProgress) onProgress(got, total || got, 100)
+            done(null, destPath)
+          })
+        })
       })
       res.pipe(file)
-      file.on('finish', () => file.close(() => resolve(destPath)))
-      file.on('error', (err) => {
-        fs.unlink(destPath, () => {})
-        reject(err)
-      })
     })
+
+    req.setTimeout(45000, () => {
+      req.destroy(new Error('Download timed out'))
+    })
+
     if (signal) {
-      signal.addEventListener('abort', () => {
+      const onAbort = () => {
         req.destroy()
-        fs.unlink(destPath, () => {})
-        reject(new Error('Canceled'))
-      }, { once: true })
+        done(new Error('Canceled'))
+      }
+      signal.addEventListener('abort', onAbort, { once: true })
     }
-    req.on('error', reject)
+    req.on('error', (err) => done(err))
   })
 }
 
@@ -166,17 +219,23 @@ function registerPhase3Handlers() {
 
   ipcMain.handle('updater:download', async (e, exeUrl, fileName) => {
     if (!exeUrl || !/^https:\/\//i.test(exeUrl)) return { ok: false, error: 'Invalid update URL' }
+    if (activeUpdaterReq) {
+      try { activeUpdaterReq.abort() } catch {}
+      activeUpdaterReq = null
+    }
     const safe = String(fileName || 'SoniX-Setup.exe').replace(/[<>:"/\\|?*\x00-\x1F]+/g, '') || 'SoniX-Setup.exe'
-    const dest = path.join(app.getPath('downloads'), safe)
+    const dlDir = app.getPath('downloads')
+    try { await fs.promises.mkdir(dlDir, { recursive: true }) } catch {}
+    const dest = path.join(dlDir, safe)
     const ctl = new AbortController()
     activeUpdaterReq = ctl
     try {
       await downloadUrlWithProgress(
         exeUrl,
         dest,
-        (got, total) => {
-          const pct = total > 0 ? Math.min(100, Math.round((got / total) * 100)) : 50
-          if (!e.sender.isDestroyed()) e.sender.send('updater:progress', { progress: pct, got, total })
+        (got, total, pct) => {
+          const progress = typeof pct === 'number' ? pct : (total > 0 ? Math.min(99, Math.round((got / total) * 100)) : 50)
+          if (!e.sender.isDestroyed()) e.sender.send('updater:progress', { progress, got, total })
         },
         ctl.signal
       )
@@ -184,14 +243,32 @@ function registerPhase3Handlers() {
     } catch (err) {
       return { ok: false, error: err?.message || String(err) }
     } finally {
-      activeUpdaterReq = null
+      if (activeUpdaterReq === ctl) activeUpdaterReq = null
     }
   })
 
-  ipcMain.handle('updater:install', (_e, filePath) => {
-    if (!filePath || !fs.existsSync(filePath)) return false
-    shell.openPath(filePath)
-    return true
+  ipcMain.handle('updater:cancel', () => {
+    if (activeUpdaterReq) {
+      try { activeUpdaterReq.abort() } catch {}
+      activeUpdaterReq = null
+      return true
+    }
+    return false
+  })
+
+  ipcMain.handle('updater:install', async (_e, filePath) => {
+    if (!filePath || !fs.existsSync(filePath)) return { ok: false, error: 'Installer file not found.' }
+    try {
+      const openErr = await shell.openPath(filePath)
+      if (openErr) return { ok: false, error: openErr }
+      // Close SoniX shortly after launching the NSIS installer so the exe is not locked
+      setTimeout(() => {
+        try { app.quit() } catch {}
+      }, 900)
+      return { ok: true }
+    } catch (err) {
+      return { ok: false, error: err?.message || String(err) }
+    }
   })
 }
 function registerCacheHandlers() {
@@ -226,31 +303,50 @@ function ensureYtDlp() {
   if (fs.existsSync(YTDLP_PATH)) return Promise.resolve(YTDLP_PATH)
   if (downloadingYtDlp) return downloadingYtDlp
 
+  fs.mkdirSync(path.dirname(YTDLP_PATH), { recursive: true })
+  const tempPath = `${YTDLP_PATH}.download`
   console.log('Downloading standalone yt-dlp.exe (one-time setup)...')
   downloadingYtDlp = new Promise((resolve, reject) => {
-    const download = (targetUrl) => {
-      https.get(targetUrl, (res) => {
-        if (res.statusCode === 301 || res.statusCode === 302) {
-          return download(res.headers.location)
+    let settled = false
+    const fail = (error) => {
+      if (settled) return
+      settled = true
+      fs.unlink(tempPath, () => {})
+      reject(error)
+    }
+    const download = (targetUrl, redirectsLeft = 5) => {
+      if (redirectsLeft < 0) return fail(new Error('Too many redirects downloading yt-dlp.exe'))
+      const request = https.get(targetUrl, (res) => {
+        if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
+          res.resume()
+          return download(new URL(res.headers.location, targetUrl).toString(), redirectsLeft - 1)
         }
         if (res.statusCode !== 200) {
-          downloadingYtDlp = null
-          return reject(new Error('Failed to download yt-dlp.exe'))
+          res.resume()
+          return fail(new Error(`Failed to download yt-dlp.exe (HTTP ${res.statusCode})`))
         }
-        const file = fs.createWriteStream(YTDLP_PATH)
-        res.pipe(file)
+        const file = fs.createWriteStream(tempPath)
+        res.on('error', fail)
+        file.on('error', fail)
         file.on('finish', () => {
-          file.close(() => {
-            console.log('yt-dlp.exe saved to:', YTDLP_PATH)
-            resolve(YTDLP_PATH)
+          file.close((closeError) => {
+            if (closeError) return fail(closeError)
+            fs.rename(tempPath, YTDLP_PATH, (renameError) => {
+              if (renameError) return fail(renameError)
+              settled = true
+              console.log('yt-dlp.exe saved to:', YTDLP_PATH)
+              resolve(YTDLP_PATH)
+            })
           })
         })
-      }).on('error', (err) => {
-        downloadingYtDlp = null
-        reject(err)
+        res.pipe(file)
       })
+      request.setTimeout(30000, () => request.destroy(new Error('Timed out downloading yt-dlp.exe')))
+      request.on('error', fail)
     }
     download('https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe')
+  }).finally(() => {
+    downloadingYtDlp = null
   })
 
   return downloadingYtDlp
@@ -546,7 +642,7 @@ function proxyRemoteStream(remoteUrl, req, res, redirectsLeft = 4) {
 }
 
 // Fast direct stream-to-file saver for offline downloads
-function downloadUrlToFile(remoteUrl, destPath, redirectsLeft = 5) {
+function downloadUrlToFile(remoteUrl, destPath, onProgress, redirectsLeft = 5) {
   return new Promise((resolve, reject) => {
     if (redirectsLeft <= 0) return reject(new Error('Too many redirects'))
     const client = remoteUrl.startsWith('https') ? https : http
@@ -566,20 +662,39 @@ function downloadUrlToFile(remoteUrl, destPath, redirectsLeft = 5) {
         ) {
           res.resume()
           return resolve(
-            downloadUrlToFile(res.headers.location, destPath, redirectsLeft - 1)
+              downloadUrlToFile(new URL(res.headers.location, remoteUrl).toString(), destPath, onProgress, redirectsLeft - 1)
           )
         }
         if (res.statusCode !== 200 && res.statusCode !== 206) {
           res.resume()
           return reject(new Error(`HTTP ${res.statusCode}`))
         }
-        const file = fs.createWriteStream(destPath)
-        res.pipe(file)
-        file.on('finish', () => file.close(() => resolve(destPath)))
-        file.on('error', (err) => {
-          fs.unlink(destPath, () => {})
-          reject(err)
+        const total = Number(res.headers['content-length']) || null
+        let received = 0
+        onProgress(received, total)
+        res.on('data', (chunk) => {
+          received += chunk.length
+          onProgress(received, total)
         })
+        const file = fs.createWriteStream(destPath)
+        let settled = false
+        const fail = (error) => {
+          if (settled) return
+          settled = true
+          res.destroy()
+          file.destroy()
+          fs.unlink(destPath, () => {})
+          reject(error)
+        }
+        res.pipe(file)
+        res.on('aborted', () => fail(new Error('Download connection ended early')))
+        res.on('error', fail)
+        file.on('finish', () => file.close((error) => {
+          if (error) return fail(error)
+          settled = true
+          resolve(destPath)
+        }))
+        file.on('error', fail)
       })
       .on('error', reject)
   })
@@ -620,6 +735,7 @@ async function resolveDirectUrl({ q, vidId, targetDur, isVideo }) {
 }
 
 function startLocalAudioServer() {
+  fs.mkdirSync(DOWNLOADS_DIR, { recursive: true })
   ensureYtDlp().catch((e) => console.error('yt-dlp init error:', e))
 
   const server = http.createServer(async (req, res) => {
@@ -707,6 +823,68 @@ function startLocalAudioServer() {
       }
     }
 
+    if (parsed.pathname === '/playlist') {
+      const rawUrl = String(parsed.query.url || '').trim()
+      let playlistUrl = ''
+      if (/^https?:\/\/(www\.|music\.)?(youtube\.com|youtu\.be)\//i.test(rawUrl)) {
+        try {
+          const u = new URL(rawUrl)
+          const listId = u.searchParams.get('list')
+          if (listId) playlistUrl = `https://www.youtube.com/playlist?list=${encodeURIComponent(listId)}`
+        } catch {}
+      } else if (/^[A-Za-z0-9_-]{10,}$/.test(rawUrl)) {
+        playlistUrl = `https://www.youtube.com/playlist?list=${encodeURIComponent(rawUrl)}`
+      }
+      if (!playlistUrl) {
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        return res.end(JSON.stringify({ ok: false, error: 'Please paste a valid public YouTube playlist link (must contain list=...).' }))
+      }
+      try {
+        const exe = await ensureYtDlp()
+        const jsonOut = await new Promise((resolve, reject) => {
+          execFile(
+            exe,
+            ['--flat-playlist', '-J', '--no-warnings', '--no-check-certificates', '--playlist-end', '150', playlistUrl],
+            { windowsHide: true, maxBuffer: 25 * 1024 * 1024, timeout: 45000 },
+            (err, stdout, stderr) => {
+              if (err) return reject(new Error(String(stderr || err.message).trim().slice(0, 220)))
+              resolve(String(stdout || ''))
+            }
+          )
+        })
+        const data = JSON.parse(jsonOut)
+        const entries = Array.isArray(data.entries) ? data.entries : []
+        const tracks = entries
+          .filter((e) => e && e.id && e.title && !/^\[(deleted|private)\s+video\]$/i.test(String(e.title).trim()))
+          .map((e) => {
+            const vid = String(e.id)
+            const thumbs = Array.isArray(e.thumbnails) ? e.thumbnails : []
+            const art = thumbs.length ? thumbs[thumbs.length - 1].url : `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`
+            return {
+              id: `ytm-${vid}`,
+              videoId: vid,
+              title: String(e.title).trim(),
+              artist: String(e.uploader || e.channel || data.uploader || 'YouTube').trim(),
+              album: String(data.title || 'YouTube Playlist').trim(),
+              art,
+              dur: Math.round(Number(e.duration) || 0),
+            }
+          })
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        return res.end(JSON.stringify({
+          ok: true,
+          title: String(data.title || 'YouTube Playlist').trim(),
+          tracks,
+        }))
+      } catch (err) {
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        return res.end(JSON.stringify({
+          ok: false,
+          error: 'Could not load playlist. Make sure it is public (not private). ' + (err?.message || ''),
+        }))
+      }
+    }
+
     if (parsed.pathname === '/radio') {
       let vidId = parsed.query.id
       const q = parsed.query.q
@@ -754,10 +932,21 @@ function startLocalAudioServer() {
       }
     }
 
+    if (parsed.pathname === '/download-progress') {
+      const job = downloadJobs.get(String(parsed.query.id || ''))
+      res.writeHead(job ? 200 : 404, { 'Content-Type': 'application/json' })
+      return res.end(JSON.stringify(job || { ok: false, error: 'Download not found' }))
+    }
+
     // RELIABLE 1-CLICK OFFLINE DOWNLOADER (Uses cached direct stream URL first!)
     if (parsed.pathname === '/download') {
       const q = parsed.query.q
       const vidId = parsed.query.id
+      const jobId = String(parsed.query.job || '')
+      if (!jobId) {
+        res.writeHead(400, { 'Content-Type': 'application/json' })
+        return res.end(JSON.stringify({ ok: false, error: 'Missing download job ID' }))
+      }
       const safeTitle = String(parsed.query.title || q || 'track')
         .replace(/[<>:"/\\|?*\x00-\x1F]+/g, '')
         .trim()
@@ -765,6 +954,8 @@ function startLocalAudioServer() {
 
       const fileName = `${safeTitle}.m4a`
       const destPath = path.join(DOWNLOADS_DIR, fileName)
+      downloadJobs.set(jobId, { phase: 'resolving', percent: null, received: 0, total: null })
+      const clearJobLater = () => setTimeout(() => downloadJobs.delete(jobId), 30000)
 
       try {
         const directUrl = await resolveDirectUrl({
@@ -775,8 +966,18 @@ function startLocalAudioServer() {
         })
         if (!directUrl) throw new Error('Could not resolve audio stream')
 
-        await downloadUrlToFile(directUrl, destPath)
+        downloadJobs.set(jobId, { phase: 'downloading', percent: null, received: 0, total: null })
+        await downloadUrlToFile(directUrl, destPath, (received, total) => {
+          downloadJobs.set(jobId, {
+            phase: 'downloading',
+            percent: total ? Math.min(99, Math.floor((received / total) * 100)) : null,
+            received,
+            total,
+          })
+        })
 
+        downloadJobs.set(jobId, { phase: 'complete', percent: 100, received: 0, total: null })
+        clearJobLater()
         res.writeHead(200, { 'Content-Type': 'application/json' })
         return res.end(
           JSON.stringify({
@@ -787,6 +988,8 @@ function startLocalAudioServer() {
         )
       } catch (e) {
         console.error('Download error:', e)
+        downloadJobs.set(jobId, { phase: 'error', percent: null, received: 0, total: null })
+        clearJobLater()
         res.writeHead(200, { 'Content-Type': 'application/json' })
         return res.end(
           JSON.stringify({
@@ -889,6 +1092,7 @@ app.whenReady().then(() => {
   registerCacheHandlers()
   registerPhase3Handlers()
   registerParty()
+  registerLastFm(() => mainWin)
   startLocalAudioServer()
   createWindow()
   setupExtras(mainWin)

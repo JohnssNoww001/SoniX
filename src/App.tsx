@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { AnimatePresence, motion } from 'framer-motion'
+import { AnimatePresence, motion, useReducedMotion, useSpring } from 'framer-motion'
 import LiquidGlass from 'liquid-glass-react'
 import './App.css'
 import {
@@ -27,33 +27,52 @@ import {
   type PartyStatus,
   type WrappedLog,
 } from './phase3'
+import { OpeningSplash } from './OpeningSplash'
 
-const APP_VERSION = '1.0.0'
+const APP_VERSION = '1.1.1'
+const LS_WHATS_NEW_SEEN = 'sonix-whats-new-seen-version'
+const DEFAULT_GH_REPO = 'JohnssNoww001/SoniX'
+
+function isVersionNewer(candidate: string, current: string) {
+  const parse = (version: string) =>
+    version.replace(/^v/i, '').split('.').map((part) => Number.parseInt(part, 10))
+  const candidateParts = parse(candidate)
+  const currentParts = parse(current)
+  if (candidateParts.some((part) => !Number.isInteger(part))) return false
+
+  for (let i = 0; i < Math.max(candidateParts.length, currentParts.length); i++) {
+    const candidatePart = candidateParts[i] ?? 0
+    const currentPart = currentParts[i] ?? 0
+    if (candidatePart !== currentPart) return candidatePart > currentPart
+  }
+  return false
+}
 
 // ── SVG Icons for high-end glowing transport & queue controls ──
 const PlayIcon = ({ size = 18 }: { size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor">
-    <path d="M7 4.5v15a1 1 0 0 0 1.52.85l12-7.5a1 1 0 0 0 0-1.7l-12-7.5A1 1 0 0 0 7 4.5z" />
+    <path d="M8.25 5.65v12.7a.75.75 0 0 0 1.15.64l9.5-6.35a.76.76 0 0 0 0-1.28L9.4 5.01a.75.75 0 0 0-1.15.64Z" />
   </svg>
 )
 
 const PauseIcon = ({ size = 18 }: { size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor">
-    <path d="M6 5a1.5 1.5 0 0 1 3 0v14a1.5 1.5 0 0 1-3 0V5zm9 0a1.5 1.5 0 0 1 3 0v14a1.5 1.5 0 0 1-3 0V5z" />
+    <rect x="7" y="5" width="3.7" height="14" rx="1.2" />
+    <rect x="13.3" y="5" width="3.7" height="14" rx="1.2" />
   </svg>
 )
 
 const PrevIcon = ({ size = 16 }: { size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-    <polygon points="19 20 9 12 19 4 19 20" fill="currentColor" />
-    <line x1="5" y1="19" x2="5" y2="5" />
+    <path d="M19 5.5v13L9.5 12 19 5.5Z" fill="currentColor" stroke="none" />
+    <path d="M5 5.5v13" strokeWidth="2" />
   </svg>
 )
 
 const NextIcon = ({ size = 16 }: { size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-    <polygon points="5 4 15 12 5 20 5 4" fill="currentColor" />
-    <line x1="19" y1="5" x2="19" y2="19" />
+    <path d="M5 5.5v13l9.5-6.5L5 5.5Z" fill="currentColor" stroke="none" />
+    <path d="M19 5.5v13" strokeWidth="2" />
   </svg>
 )
 
@@ -91,7 +110,7 @@ const ICON_PATHS: Record<IconName, React.ReactNode> = {
   x: <><line x1="6" y1="6" x2="18" y2="18" /><line x1="18" y1="6" x2="6" y2="18" /></>,
   search: <><circle cx="11" cy="11" r="7" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></>,
   more: <><circle cx="5" cy="12" r="1.4" fill="currentColor" stroke="none" /><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none" /><circle cx="19" cy="12" r="1.4" fill="currentColor" stroke="none" /></>,
-  heart: <path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21.2l7.8-7.7 1-1.1a5.5 5.5 0 0 0 0-7.8z" />,
+  heart: <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78Z" />,
   pin: <><path d="M12 17v5" /><path d="M9 10.8V4h6v6.8l2 2.2H7z" /><line x1="9" y1="14" x2="15" y2="14" /></>,
   gear: <><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" /></>,
   min: <line x1="5" y1="12" x2="19" y2="12" />,
@@ -147,8 +166,8 @@ const Icon = ({ name, size = 15, filled = false, className }: { name: IconName; 
       height={size}
       viewBox="0 0 24 24"
       fill={isHeart && filled ? 'currentColor' : 'none'}
-      stroke="currentColor"
-      strokeWidth="2"
+      stroke={isHeart && filled ? 'none' : 'currentColor'}
+      strokeWidth={isHeart ? 1.8 : 2}
       strokeLinecap="round"
       strokeLinejoin="round"
       className={className}
@@ -156,6 +175,170 @@ const Icon = ({ name, size = 15, filled = false, className }: { name: IconName; 
     >
       {ICON_PATHS[name]}
     </svg>
+  )
+}
+
+type LiquidMotionProps = {
+  children: React.ReactNode
+  className?: string
+  anchor?: 'center' | 'bottom'
+  stiffness?: number
+  damping?: number
+  mass?: number
+  squash?: number
+  maxStretch?: number
+  magnetDistance?: number
+}
+
+function LiquidMotion({
+  children,
+  className = '',
+  anchor = 'center',
+  stiffness = 340,
+  damping = 18,
+  mass = 0.75,
+  squash = 0.12,
+  maxStretch = 0.055,
+  magnetDistance = 3,
+}: LiquidMotionProps) {
+  const reducedMotion = useReducedMotion()
+  const springConfig = useMemo(() => ({ stiffness, damping, mass }), [stiffness, damping, mass])
+  const x = useSpring(0, springConfig)
+  const y = useSpring(0, springConfig)
+  const scaleX = useSpring(1, springConfig)
+  const scaleY = useSpring(1, springConfig)
+  const pressed = useRef(false)
+
+  const release = (resetPosition: boolean) => {
+    pressed.current = false
+    scaleX.set(1)
+    scaleY.set(1)
+    if (resetPosition) {
+      x.set(0)
+      y.set(0)
+    }
+  }
+
+  return (
+    <motion.div
+      className={`liquid-motion liquid-glass${className ? ` ${className}` : ''}`}
+      style={{
+        x,
+        y,
+        scaleX,
+        scaleY,
+        transformOrigin: anchor === 'bottom' ? '50% 100%' : '50% 50%',
+      }}
+      onPointerDown={(event) => {
+        if (reducedMotion || event.button !== 0) return
+        pressed.current = true
+        scaleX.set(1 + squash)
+        scaleY.set(1 - squash * 1.17)
+      }}
+      onPointerMove={(event) => {
+        if (reducedMotion) return
+        const bounds = event.currentTarget.getBoundingClientRect()
+        const anchorX = bounds.left + bounds.width / 2
+        const anchorY = anchor === 'bottom' ? bounds.bottom : bounds.top + bounds.height / 2
+        x.set(Math.max(-magnetDistance, Math.min(magnetDistance, (event.clientX - anchorX) * 0.12)))
+        y.set(Math.max(-magnetDistance, Math.min(magnetDistance, (event.clientY - anchorY) * 0.12)))
+
+        const stretch = Math.min(maxStretch, Math.hypot(event.movementX, event.movementY) / 180)
+        const horizontal = Math.abs(event.movementX) >= Math.abs(event.movementY)
+        const baseX = pressed.current ? 1 + squash : 1
+        const baseY = pressed.current ? 1 - squash * 1.17 : 1
+        scaleX.set(baseX * (horizontal ? 1 + stretch : 1 - stretch * 0.45))
+        scaleY.set(baseY * (horizontal ? 1 - stretch * 0.45 : 1 + stretch))
+      }}
+      onPointerUp={() => release(false)}
+      onPointerCancel={() => release(true)}
+      onPointerLeave={() => release(true)}
+    >
+      {children}
+    </motion.div>
+  )
+}
+
+function PillScrubber({ progress, onSeek }: { progress: number; onSeek: (ratio: number) => void }) {
+  const reducedMotion = useReducedMotion()
+  const trackRef = useRef<HTMLDivElement>(null)
+  const [dragging, setDragging] = useState(false)
+  const [hovered, setHovered] = useState(false)
+  const [dragStretch, setDragStretch] = useState(0)
+
+  const seekAt = (clientX: number) => {
+    const track = trackRef.current
+    if (!track) return
+    const bounds = track.getBoundingClientRect()
+    if (bounds.width <= 0) return
+    onSeek(Math.max(0, Math.min(1, (clientX - bounds.left) / bounds.width)))
+  }
+
+  return (
+    <div
+      ref={trackRef}
+      className={`pill-scrubber-track${dragging ? ' is-dragging' : ''}`}
+      role="slider"
+      tabIndex={0}
+      aria-label="Playback position"
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={Math.round(progress * 100)}
+      onPointerDown={(event) => {
+        if (event.button !== 0) return
+        event.preventDefault()
+        event.currentTarget.setPointerCapture(event.pointerId)
+        setDragging(true)
+        setDragStretch(0.08)
+        seekAt(event.clientX)
+      }}
+      onPointerMove={(event) => {
+        if (dragging) {
+          seekAt(event.clientX)
+          setDragStretch(Math.min(0.14, Math.abs(event.movementX) / 90))
+        }
+      }}
+      onPointerUp={(event) => {
+        seekAt(event.clientX)
+        setDragging(false)
+        setDragStretch(0)
+      }}
+      onPointerCancel={() => {
+        setDragging(false)
+        setDragStretch(0)
+      }}
+      onPointerEnter={() => setHovered(true)}
+      onPointerLeave={() => setHovered(false)}
+      onKeyDown={(event) => {
+        if (event.key === 'ArrowRight' || event.key === 'ArrowUp') {
+          event.preventDefault()
+          onSeek(Math.min(1, progress + 0.01))
+        } else if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') {
+          event.preventDefault()
+          onSeek(Math.max(0, progress - 0.01))
+        } else if (event.key === 'Home') {
+          event.preventDefault()
+          onSeek(0)
+        } else if (event.key === 'End') {
+          event.preventDefault()
+          onSeek(1)
+        }
+      }}
+      title="Drag or click to seek"
+    >
+      <div className="pill-scrubber-fill" style={{ width: `${progress * 100}%` }} />
+      <span className="pill-scrubber-thumb-anchor" style={{ left: `${progress * 100}%` }}>
+        <motion.span
+          className="pill-scrubber-thumb"
+          animate={{
+            scaleX: !reducedMotion && dragging ? 1.12 + dragStretch : 1,
+            scaleY: !reducedMotion && dragging ? 0.94 : 1,
+          }}
+          transition={{ type: 'spring', stiffness: 340, damping: 18, mass: 0.75 }}
+          style={{ opacity: hovered || dragging ? 1 : 0 }}
+        />
+      </span>
+    </div>
   )
 }
 
@@ -282,6 +465,30 @@ type OverlayState = {
   duration: number
   accent: string
 }
+type LastFmStatus = { configured: boolean; connected: boolean; username: string }
+type TrayPlaybackState = {
+  title: string
+  artist: string
+  art: string
+  playing: boolean
+  position: number
+  duration: number
+  volume: number
+  muted: boolean
+  shuffle: boolean
+  repeatMode: 'off' | 'all' | 'one'
+}
+type TrayCommand =
+  | { action: 'toggle' | 'next' | 'prev' | 'shuffle' | 'repeat' | 'mute' }
+  | { action: 'seek' | 'volume'; value: number }
+
+const EQ_BANDS = [
+  { label: '60 Hz', frequency: 60 },
+  { label: '250 Hz', frequency: 250 },
+  { label: '1 kHz', frequency: 1000 },
+  { label: '4 kHz', frequency: 4000 },
+  { label: '12 kHz', frequency: 12000 },
+]
 
 const DEFAULT_ALBUM_ART = `data:image/svg+xml;utf8,${encodeURIComponent(
   `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400">
@@ -1028,6 +1235,11 @@ function isCrossfadeEligible(t: Track | null | undefined): boolean {
   )
 }
 
+function isGaplessEligible(t: Track | null | undefined): boolean {
+  const src = t?.src || ''
+  return src.startsWith('sonix-media://local/') || src.startsWith('blob:')
+}
+
 function overlayArtUrl(art: string): string {
   if (!art) return ''
   if (art.startsWith('sonix-media://art/')) {
@@ -1109,6 +1321,8 @@ type SonixApi = {
   saveLyricCard: (bytes: Uint8Array, name: string) => Promise<string>
   setExtrasOptions: (o: { closeToTray: boolean; notify: boolean }) => void
   setPlayingState: (playing: boolean) => void
+  publishTrayState: (state: TrayPlaybackState) => void
+  onTrayCommand: (cb: (command: TrayCommand) => void) => () => void
   trackChanged: (info: { title: string; artist: string; art: string }) => void
   getCacheInfo: () => Promise<CacheInfo>
   clearCache: (mode: 'stream' | 'art' | 'all') => Promise<CacheInfo>
@@ -1118,7 +1332,8 @@ type SonixApi = {
   cancelDownload: (id: string) => Promise<boolean>
   onDownloadProgress: (cb: (d: { id: string; progress: number; got: number; total: number }) => void) => () => void
   downloadUpdate: (url: string, name?: string) => Promise<{ ok: boolean; filePath?: string; error?: string }>
-  installUpdate: (filePath: string) => Promise<boolean>
+  cancelUpdate: () => Promise<boolean>
+  installUpdate: (filePath: string) => Promise<{ ok: boolean; error?: string }>
   onUpdateProgress: (cb: (d: { progress: number; got: number; total: number }) => void) => () => void
   hostParty: (code?: string) => Promise<{ ok: boolean } & PartyStatus>
   stopParty: () => Promise<PartyStatus>
@@ -1150,6 +1365,21 @@ type SonixApi = {
     state?: Partial<OverlayState>
   ) => Promise<{ running: boolean; url: string; error?: string }>
   updateOverlay: (state: Partial<OverlayState>) => void
+  getLastFmStatus: () => Promise<{ configured: boolean; connected: boolean; username: string }>
+  saveLastFmCredentials: (
+    apiKey: string,
+    apiSecret: string
+  ) => Promise<{ configured: boolean; connected: boolean; username: string }>
+  beginLastFmAuth: () => Promise<{ opened: boolean }>
+  completeLastFmAuth: () => Promise<{ configured: boolean; connected: boolean; username: string }>
+  disconnectLastFm: () => Promise<{ configured: boolean; connected: boolean; username: string }>
+  scrobbleLastFm: (track: {
+    artist: string
+    title: string
+    album: string
+    timestamp: number
+    duration: number
+  }) => Promise<unknown>
 }
 type DiscordActivity = {
   title: string
@@ -1554,35 +1784,39 @@ function VolumeControl({
         onChange(v + (e.deltaY < 0 ? 0.05 : -0.05))
       }}
     >
-      <button className="ib-ico-btn" onClick={onToggle} title={muted || volume === 0 ? 'Unmute' : 'Mute'}>
-        <svg {...svgProps}>
-          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-          {v === 0 ? (
-            <>
-              <line x1="22" y1="9" x2="16" y2="15" />
-              <line x1="16" y1="9" x2="22" y2="15" />
-            </>
-          ) : (
-            <>
-              <path d="M15.5 8.5a5 5 0 0 1 0 7" />
-              {v >= 0.5 && <path d="M19 5a10 10 0 0 1 0 14" />}
-            </>
-          )}
-        </svg>
-      </button>
+      <LiquidMotion anchor="bottom" className="liquid-circle">
+        <button className="ib-ico-btn" onClick={onToggle} title={muted || volume === 0 ? 'Unmute' : 'Mute'}>
+          <svg {...svgProps}>
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+            {v === 0 ? (
+              <>
+                <line x1="22" y1="9" x2="16" y2="15" />
+                <line x1="16" y1="9" x2="22" y2="15" />
+              </>
+            ) : (
+              <>
+                <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+                {v >= 0.5 && <path d="M19 5a10 10 0 0 1 0 14" />}
+              </>
+            )}
+          </svg>
+        </button>
+      </LiquidMotion>
       <div className="vol-pop">
         <div className="vol-pop-card">
-          <input
-            className="vol-range"
-            type="range"
-            min={0}
-            max={100}
-            step={1}
-            value={pct}
-            aria-label="Volume"
-            style={{ '--fill': `${pct}%` } as React.CSSProperties}
-            onChange={(e) => onChange(Number(e.target.value) / 100)}
-          />
+          <LiquidMotion anchor="bottom" className="liquid-slider" squash={0.05} maxStretch={0.025} magnetDistance={1.5}>
+            <input
+              className="vol-range"
+              type="range"
+              min={0}
+              max={100}
+              step={1}
+              value={pct}
+              aria-label="Volume"
+              style={{ '--fill': `${pct}%` } as React.CSSProperties}
+              onChange={(e) => onChange(Number(e.target.value) / 100)}
+            />
+          </LiquidMotion>
           <span className="vol-pct">{pct}</span>
         </div>
       </div>
@@ -1637,6 +1871,8 @@ const CoverCard = memo(function CoverCard({ t, i, d, onPick }: CoverCardProps) {
 
 export default function App() {
   const audioRef = useRef<HTMLAudioElement>(null)
+  const primaryAudioRef = useRef<HTMLAudioElement>(null)
+  const secondaryAudioRef = useRef<HTMLAudioElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const lrcInputRef = useRef<HTMLInputElement>(null)
 
@@ -1648,12 +1884,41 @@ export default function App() {
   const mediaSrcRef = useRef<MediaElementAudioSourceNode | null>(null)
   const compressorRef = useRef<DynamicsCompressorNode | null>(null)
   const makeupGainRef = useRef<GainNode | null>(null)
+  const eqFiltersRef = useRef<BiquadFilterNode[]>([])
+  const audioSourcesRef = useRef(new WeakMap<HTMLAudioElement, MediaElementAudioSourceNode>())
+  const gaplessTrackRef = useRef<{
+    track: Track
+    index: number
+    audio: HTMLAudioElement
+  } | null>(null)
+  const lastFmListenRef = useRef({
+    trackId: '',
+    lastPosition: 0,
+    listenedSeconds: 0,
+    timestamp: 0,
+    submitted: false,
+  })
 
-  const [themeId, setThemeId] = useState<ThemeId>((savedPrefs.themeId as ThemeId) || 3)
+  const storedThemeId = Number(savedPrefs.themeId)
+  const initialThemeId: ThemeId =
+    Number.isInteger(storedThemeId) && storedThemeId >= 1 && storedThemeId <= 9
+      ? storedThemeId as ThemeId
+      : 3
+  const [themeId, setThemeId] = useState<ThemeId>(initialThemeId)
 
   const [query, setQuery] = useState('')
   const [searchFocused, setSearchFocused] = useState(false)
+  const [whatsNewOpen, setWhatsNewOpen] = useState(
+    () => localStorage.getItem(LS_WHATS_NEW_SEEN) !== APP_VERSION
+  )
   const [searchModalOpen, setSearchModalOpen] = useState(false)
+  const [themePickerOpen, setThemePickerOpen] = useState(false)
+  const [themeSparkleKey, setThemeSparkleKey] = useState(0)
+  const themePickerRef = useRef<HTMLDivElement>(null)
+  const dismissWhatsNew = () => {
+    localStorage.setItem(LS_WHATS_NEW_SEEN, APP_VERSION)
+    setWhatsNewOpen(false)
+  }
   const [searching, setSearching] = useState(false)
   const searchSeqRef = useRef(0)
   const [suggestions, setSuggestions] = useState<Track[]>([])
@@ -1697,15 +1962,23 @@ export default function App() {
   const [dspPreset, setDspPreset] = useState<DspPreset>('normal')
   const [bassGain, setBassGain] = useState<number>(savedPrefs.bassGain ?? 0)
   const [trebleGain, setTrebleGain] = useState<number>(savedPrefs.trebleGain ?? 0)
+  const [equalizerEnabled, setEqualizerEnabled] = useState<boolean>(savedPrefs.equalizerEnabled ?? false)
+  const [equalizerGains, setEqualizerGains] = useState<number[]>(() =>
+    EQ_BANDS.map((_, i) => {
+      const gain = Number(savedPrefs.equalizerGains?.[i])
+      return Number.isFinite(gain) ? Math.max(-12, Math.min(12, gain)) : 0
+    })
+  )
   const [playbackSpeed, setPlaybackSpeed] = useState<number>(savedPrefs.playbackSpeed ?? 1.0)
   const [preservePitch, setPreservePitch] = useState<boolean>(false)
 
   // Real Beat-Reactive Spectrum Bars (28 bars) & Bass Pulse (0..1).
   // Painted straight to the DOM so the beat never re-renders the app.
-  const [beatReactiveGlow, setBeatReactiveGlow] = useState(savedPrefs.beatReactiveGlow ?? true)
-  const [beatBg, setBeatBg] = useState<boolean>(savedPrefs.beatBg ?? true)
+  const [beatReactiveGlow, setBeatReactiveGlow] = useState(savedPrefs.beatReactiveGlow ?? false)
+  const [beatBg, setBeatBg] = useState<boolean>(savedPrefs.beatBg ?? false)
   const [moodOn, setMoodOn] = useState<boolean>(savedPrefs.moodOn ?? false)
-  const [artBounceEnabled, setArtBounceEnabled] = useState<boolean>(savedPrefs.artBounceEnabled ?? true)
+  const [artBounceEnabled, setArtBounceEnabled] = useState<boolean>(savedPrefs.artBounceEnabled ?? false)
+  const [liquidAudioReactive, setLiquidAudioReactive] = useState<boolean>(savedPrefs.liquidAudioReactive ?? false)
   const [embersEnabled, setEmbersEnabled] = useState(savedPrefs.embersEnabled ?? true)
   const [lyricFocus, setLyricFocus] = useState<boolean>(savedPrefs.lyricFocus ?? true)
   const [idleHide, setIdleHide] = useState<boolean>(savedPrefs.idleHide ?? true)
@@ -1763,14 +2036,29 @@ export default function App() {
   const [outputDevices, setOutputDevices] = useState<{ deviceId: string; label: string }[]>([])
   const [cacheCapMb, setCacheCapMb] = useState<number>(typeof savedPrefs.cacheCapMb === 'number' ? savedPrefs.cacheCapMb : 500)
   const [cacheInfo, setCacheInfo] = useState<CacheInfo | null>(null)
-  // Liquid glass player bar (themes 1/6/8): blur density, edge bending, button bounce
   const [glassTunerOpen, setGlassTunerOpen] = useState(false)
   const [glassBlur, setGlassBlur] = useState<number>(typeof savedPrefs.glassBlur === 'number' ? savedPrefs.glassBlur : 0.35)
   const [glassBend, setGlassBend] = useState<number>(typeof savedPrefs.glassBend === 'number' ? savedPrefs.glassBend : 55)
   const [glassBounce, setGlassBounce] = useState<number>(typeof savedPrefs.glassBounce === 'number' ? savedPrefs.glassBounce : 1.15)
+  const [ytPlUrl, setYtPlUrl] = useState('')
+  const [ytPlLoading, setYtPlLoading] = useState(false)
+  const [gaplessPlayback, setGaplessPlayback] = useState<boolean>(savedPrefs.gaplessPlayback ?? true)
+  const [lastFmEnabled, setLastFmEnabled] = useState<boolean>(savedPrefs.lastFmEnabled ?? false)
+  const [lastFmStatus, setLastFmStatus] = useState<LastFmStatus>({
+    configured: false,
+    connected: false,
+    username: '',
+  })
+  const [lastFmApiKey, setLastFmApiKey] = useState('')
+  const [lastFmApiSecret, setLastFmApiSecret] = useState('')
+  const [lastFmBusy, setLastFmBusy] = useState(false)
+  const [lastFmError, setLastFmError] = useState('')
+  const [lastFmAuthorizationPending, setLastFmAuthorizationPending] = useState(false)
+  const [lastFmEditCredentials, setLastFmEditCredentials] = useState(false)
 
   const [helpOpen, setHelpOpen] = useState(false)
   const mediaCmdRef = useRef<(c: MediaCommand) => void>(() => {})
+  const trayCmdRef = useRef<(command: TrayCommand) => void>(() => {})
   const exportCardRef = useRef<() => void>(() => {})
   const libPlayRef = useRef<(list: LibTrack[], index: number, shuffled?: boolean) => void>(() => {})
   const onLibPlay = useCallback((list: LibTrack[], index: number) => libPlayRef.current(list, index), [])
@@ -1807,16 +2095,18 @@ export default function App() {
   const spectrumRef = useRef<HTMLDivElement>(null)
   const progressRef = useRef(0)
   const spectrumBarsRef = useRef<number[]>(IDLE_BARS)
-  const beatPrefsRef = useRef({ glow: beatReactiveGlow, bg: beatBg, artBounce: artBounceEnabled })
-  beatPrefsRef.current = { glow: beatReactiveGlow, bg: beatBg, artBounce: artBounceEnabled }
+  const beatPrefsRef = useRef({ glow: beatReactiveGlow, bg: beatBg, artBounce: artBounceEnabled, liquidAudio: liquidAudioReactive })
+  beatPrefsRef.current = { glow: beatReactiveGlow, bg: beatBg, artBounce: artBounceEnabled, liquidAudio: liquidAudioReactive }
 
   const syncBeatVars = (pulse: number) => {
     const el = stageRef.current
     if (!el) return
     const prefs = beatPrefsRef.current
-    el.style.setProperty('--beat', prefs.glow ? pulse.toFixed(3) : '0')
-    el.style.setProperty('--beat-bg', prefs.bg ? pulse.toFixed(3) : '0')
-    el.style.setProperty('--bounce', prefs.artBounce ? pulse.toFixed(3) : '0')
+    const safePulse = Math.max(0, Math.min(1, pulse))
+    el.style.setProperty('--beat', prefs.glow ? safePulse.toFixed(3) : '0')
+    el.style.setProperty('--beat-bg', prefs.bg ? safePulse.toFixed(3) : '0')
+    el.style.setProperty('--bounce', prefs.artBounce ? safePulse.toFixed(3) : '0')
+    el.style.setProperty('--liquid-beat-scale', (1 + (prefs.liquidAudio ? safePulse * 0.003 : 0)).toFixed(4))
   }
 
   const paintSpectrum = (bars: number[]) => {
@@ -1839,6 +2129,12 @@ export default function App() {
 
   // Offline Download & Drag-Drop state
   const [downloadingTrack, setDownloadingTrack] = useState(false)
+  const [downloadProgress, setDownloadProgress] = useState<{
+    phase: 'resolving' | 'downloading'
+    percent: number | null
+    received: number
+    total: number | null
+  } | null>(null)
   const [toastMsg, setToastMsg] = useState('')
   const [customVideoUrl, setCustomVideoUrl] = useState<string | null>(null)
   const [isDraggingOver, setIsDraggingOver] = useState(false)
@@ -1846,9 +2142,14 @@ export default function App() {
   // Settings & GitHub Updater Modal state
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsTab, setSettingsTab] = useState<'general' | 'style' | 'system' | 'storage' | 'updates'>('general')
-  const [ghRepo, setGhRepo] = useState(savedPrefs.ghRepo || 'JohnssNoww001/SoniX')
+  const [ghRepo, setGhRepo] = useState(
+    !savedPrefs.ghRepo || savedPrefs.ghRepo === 'JohnssNoww001/ibaila'
+      ? DEFAULT_GH_REPO
+      : savedPrefs.ghRepo
+  )
   const [updateStatus, setUpdateStatus] = useState<'idle' | 'checking' | 'latest' | 'available' | 'error'>('idle')
   const [latestRelease, setLatestRelease] = useState<{ tag: string; notes: string; url: string; exeUrl?: string } | null>(null)
+  const [updatePromptOpen, setUpdatePromptOpen] = useState(false)
   const [updateDlPct, setUpdateDlPct] = useState<number | null>(null)
   const [updateDlPath, setUpdateDlPath] = useState<string>('')
   const [downloadsFolder, setDownloadsFolder] = useState('Local Offline Library')
@@ -1857,6 +2158,7 @@ export default function App() {
   const [wrappedLog, setWrappedLog] = useState<WrappedLog>(loadWrappedLog)
   const [wrappedAutoShow, setWrappedAutoShow] = useState<boolean>(savedPrefs.wrappedAutoShow ?? false)
   const [wrappedOpen, setWrappedOpen] = useState<boolean>(Boolean(savedPrefs.wrappedAutoShow))
+  const [showSplash, setShowSplash] = useState<boolean>(true)
   const [dlFormat, setDlFormat] = useState<'m4a' | 'mp3' | 'opus'>('m4a')
   const [dlJobs, setDlJobs] = useState<DownloadJob[]>([])
   const [partyStatus, setPartyStatus] = useState<PartyStatus>({ hosting: false })
@@ -1907,47 +2209,8 @@ export default function App() {
     setTimeout(() => setToastMsg((cur) => (cur === text ? '' : cur)), 3800)
   }
 
-  // Web Audio API graph for Smart Volume Normalization (safe because all SoniX audio sources send CORS headers)
-  function ensureWebAudioGraph() {
-    const a = audioRef.current
-    if (!a) return
-    if (audioCtxRef.current) {
-      if (audioCtxRef.current.state === 'suspended') {
-        audioCtxRef.current.resume().catch(() => {})
-      }
-      return
-    }
-    try {
-      const Ctx = window.AudioContext || (window as any).webkitAudioContext
-      if (!Ctx) return
-      const ctx = new Ctx()
-      const src = ctx.createMediaElementSource(a)
-      const comp = ctx.createDynamicsCompressor()
-      const gain = ctx.createGain()
-      comp.threshold.value = 0
-      comp.knee.value = 0
-      comp.ratio.value = 1
-      comp.attack.value = 0.005
-      comp.release.value = 0.25
-      gain.gain.value = 1
-      src.connect(comp)
-      comp.connect(gain)
-      gain.connect(ctx.destination)
-      audioCtxRef.current = ctx
-      mediaSrcRef.current = src
-      compressorRef.current = comp
-      makeupGainRef.current = gain
-      if (ctx.state === 'suspended') ctx.resume().catch(() => {})
-    } catch (e) {
-      console.warn('Web Audio normalization init failed:', e)
-    }
-  }
-
-  // Apply Smart Volume Normalization settings in real time (lazy-inits AudioContext only when enabled)
+  // Apply Smart Volume Normalization settings in real time
   useEffect(() => {
-    if (normalizeOn && !audioCtxRef.current) {
-      ensureWebAudioGraph()
-    }
     const comp = compressorRef.current
     const gain = makeupGainRef.current
     const ctx = audioCtxRef.current
@@ -2007,11 +2270,203 @@ export default function App() {
     })
   }, [outputDeviceId, playingTrack?.id])
 
-  // Update Bass & Treble BiquadFilters in real time
+  useEffect(() => {
+    let active = true
+    window.sonix?.getLastFmStatus()
+      .then((status) => {
+        if (active) setLastFmStatus(status)
+      })
+      .catch((error: unknown) => {
+        if (active) setLastFmError(error instanceof Error ? error.message : 'Could not load Last.fm status.')
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  async function saveLastFmSetup() {
+    const api = window.sonix
+    if (!api) return
+    setLastFmBusy(true)
+    setLastFmError('')
+    try {
+      const status = await api.saveLastFmCredentials(lastFmApiKey, lastFmApiSecret)
+      setLastFmStatus(status)
+      setLastFmApiSecret('')
+      setLastFmEditCredentials(false)
+      setLastFmAuthorizationPending(false)
+      if (!status.connected) setLastFmEnabled(false)
+      showToast('Last.fm API credentials saved securely.')
+    } catch (error) {
+      setLastFmError(error instanceof Error ? error.message : 'Could not save Last.fm credentials.')
+    } finally {
+      setLastFmBusy(false)
+    }
+  }
+
+  async function beginLastFmAuthorization() {
+    const api = window.sonix
+    if (!api) return
+    setLastFmBusy(true)
+    setLastFmError('')
+    try {
+      await api.beginLastFmAuth()
+      setLastFmAuthorizationPending(true)
+    } catch (error) {
+      setLastFmError(error instanceof Error ? error.message : 'Could not start Last.fm authorization.')
+    } finally {
+      setLastFmBusy(false)
+    }
+  }
+
+  async function completeLastFmAuthorization() {
+    const api = window.sonix
+    if (!api) return
+    setLastFmBusy(true)
+    setLastFmError('')
+    try {
+      const status = await api.completeLastFmAuth()
+      setLastFmStatus(status)
+      setLastFmAuthorizationPending(false)
+      showToast(`Connected to Last.fm as ${status.username}.`)
+    } catch (error) {
+      setLastFmError(error instanceof Error ? error.message : 'Could not finish Last.fm authorization.')
+    } finally {
+      setLastFmBusy(false)
+    }
+  }
+
+  async function disconnectLastFmAccount() {
+    const api = window.sonix
+    if (!api) return
+    setLastFmBusy(true)
+    setLastFmError('')
+    try {
+      const status = await api.disconnectLastFm()
+      setLastFmStatus(status)
+      setLastFmEnabled(false)
+      setLastFmAuthorizationPending(false)
+      showToast('Last.fm account disconnected.')
+    } catch (error) {
+      setLastFmError(error instanceof Error ? error.message : 'Could not disconnect Last.fm.')
+    } finally {
+      setLastFmBusy(false)
+    }
+  }
+
+  useEffect(() => {
+    if (!lastFmEnabled || !lastFmStatus.connected) return
+    const timer = window.setInterval(() => {
+      const track = playingTrack
+      const audio = audioRef.current
+      if (!track || !audio) return
+
+      const listen = lastFmListenRef.current
+      if (listen.trackId !== track.id) {
+        listen.trackId = track.id
+        listen.lastPosition = audio.currentTime
+        listen.listenedSeconds = 0
+        listen.timestamp = Math.floor(Date.now() / 1000)
+        listen.submitted = false
+      }
+
+      const position = audio.currentTime
+      if (!playing || audio.paused) {
+        listen.lastPosition = position
+        return
+      }
+      const elapsed = position - listen.lastPosition
+      if (elapsed > 0 && elapsed <= 2.5) listen.listenedSeconds += elapsed
+      listen.lastPosition = position
+
+      const duration = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : track.dur
+      if (duration < 30 || listen.submitted || listen.listenedSeconds < Math.min(240, duration / 2)) return
+
+      listen.submitted = true
+      const api = window.sonix
+      if (!api) return
+      void api.scrobbleLastFm({
+        artist: track.artist,
+        title: track.title,
+        album: track.album,
+        timestamp: listen.timestamp,
+        duration: Math.floor(duration),
+      }).catch((error: unknown) => {
+        setLastFmError(error instanceof Error ? error.message : 'Last.fm could not submit this scrobble.')
+      })
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [lastFmEnabled, lastFmStatus.connected, playingTrack?.id, playing])
+
+  // Build the audio-effects graph from the playback element on the first user gesture.
+  function ensureWebAudioGraph(target = audioRef.current) {
+    const audio = target
+    if (!audio) return
+
+    const connectSource = (element: HTMLAudioElement) => {
+      if (!audioCtxRef.current || !bassFilterRef.current) return
+      if (audioSourcesRef.current.has(element)) return
+      element.crossOrigin = 'anonymous'
+      const source = audioCtxRef.current.createMediaElementSource(element)
+      source.connect(bassFilterRef.current)
+      audioSourcesRef.current.set(element, source)
+    }
+
+    try {
+      if (!audioCtxRef.current) {
+        const AudioContextConstructor = window.AudioContext || (window as any).webkitAudioContext
+        if (!AudioContextConstructor) throw new Error('Web Audio is not supported by this browser.')
+        const context: AudioContext = new AudioContextConstructor()
+        const bass = context.createBiquadFilter()
+        bass.type = 'lowshelf'
+        bass.frequency.value = 110
+        bass.gain.value = bassGain
+        const equalizer = EQ_BANDS.map(({ frequency }, index) => {
+          const filter = context.createBiquadFilter()
+          filter.type = 'peaking'
+          filter.frequency.value = frequency
+          filter.Q.value = 0.9
+          filter.gain.value = equalizerEnabled ? equalizerGains[index] ?? 0 : 0
+          return filter
+        })
+        const treble = context.createBiquadFilter()
+        treble.type = 'highshelf'
+        treble.frequency.value = 8000
+        treble.gain.value = trebleGain
+
+        const filters = [bass, ...equalizer, treble]
+        filters.forEach((filter, index) => {
+          const next = filters[index + 1]
+          filter.connect(next || context.destination)
+        })
+        audioCtxRef.current = context
+        bassFilterRef.current = bass
+        eqFiltersRef.current = equalizer
+        trebleFilterRef.current = treble
+      }
+
+      connectSource(audio)
+      const primary = primaryAudioRef.current
+      if (primary && primary.src) connectSource(primary)
+      const secondary = secondaryAudioRef.current
+      if (secondary && secondary.src) connectSource(secondary)
+      if (audioCtxRef.current.state === 'suspended') {
+        void audioCtxRef.current.resume()
+      }
+    } catch (error) {
+      console.error('Could not initialize the audio effects graph:', error)
+      showToast('Audio effects could not start; check the current audio source.')
+    }
+  }
+
+  // Update the DSP and multiband equalizer filters in real time.
   useEffect(() => {
     if (bassFilterRef.current) bassFilterRef.current.gain.value = bassGain
     if (trebleFilterRef.current) trebleFilterRef.current.gain.value = trebleGain
-  }, [bassGain, trebleGain])
+    eqFiltersRef.current.forEach((filter, index) => {
+      filter.gain.value = equalizerEnabled ? equalizerGains[index] ?? 0 : 0
+    })
+  }, [bassGain, trebleGain, equalizerEnabled, equalizerGains])
 
   // Update Playback Speed & Pitch (Slowed+Reverb / Nightcore)
   useEffect(() => {
@@ -2089,11 +2544,14 @@ export default function App() {
         autoRadio,
         bassGain,
         trebleGain,
+        equalizerEnabled,
+        equalizerGains,
         playbackSpeed,
         beatReactiveGlow,
         beatBg,
         moodOn,
         artBounceEnabled,
+        liquidAudioReactive,
         embersEnabled,
         lyricFocus,
         idleHide,
@@ -2113,6 +2571,8 @@ export default function App() {
         glassBlur,
         glassBend,
         glassBounce,
+        gaplessPlayback,
+        lastFmEnabled,
       })
     )
   }, [
@@ -2125,11 +2585,14 @@ export default function App() {
     autoRadio,
     bassGain,
     trebleGain,
+    equalizerEnabled,
+    equalizerGains,
     playbackSpeed,
     beatReactiveGlow,
     beatBg,
     moodOn,
     artBounceEnabled,
+    liquidAudioReactive,
     embersEnabled,
     lyricFocus,
     idleHide,
@@ -2149,6 +2612,8 @@ export default function App() {
     outputDeviceId,
     cacheCapMb,
     wrappedAutoShow,
+    gaplessPlayback,
+    lastFmEnabled,
   ])
 
   useEffect(() => {
@@ -2382,6 +2847,12 @@ export default function App() {
     return api.onMediaCommand((c) => mediaCmdRef.current(c))
   }, [])
 
+  useEffect(() => {
+    const api = window.sonix
+    if (!api) return
+    return api.onTrayCommand((command) => trayCmdRef.current(command))
+  }, [])
+
   // Row options menu: close on outside click, scroll, resize or Escape
   useEffect(() => {
     if (!rowMenu) return
@@ -2553,13 +3024,31 @@ export default function App() {
   effectiveVolRef.current = effectiveVol
   const isSidebarShown = themeId !== 4 && themeId !== 9 && sidebarVisible
   const sbClass = isSidebarShown ? '' : ' no-sidebar'
-  const hudToolsActive =
-    fxOpen ||
-    dspPreset !== 'normal' ||
-    downloadingTrack ||
-    sleepRemaining !== null ||
-    searchModalOpen ||
-    libOpen
+
+  useEffect(() => {
+    if (!themePickerOpen) return
+    const closeOnOutsidePointer = (event: PointerEvent) => {
+      if (event.target instanceof Node && !themePickerRef.current?.contains(event.target)) {
+        setThemePickerOpen(false)
+      }
+    }
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setThemePickerOpen(false)
+    }
+    document.addEventListener('pointerdown', closeOnOutsidePointer)
+    document.addEventListener('keydown', closeOnEscape)
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsidePointer)
+      document.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [themePickerOpen])
+
+  const chooseTheme = (nextTheme: ThemeId) => {
+    setThemePickerOpen(false)
+    if (nextTheme === themeId) return
+    setThemeId(nextTheme)
+    setThemeSparkleKey((key) => key + 1)
+  }
 
   useEffect(() => {
     const timer = setInterval(() => setNowDate(new Date()), 10000)
@@ -2684,8 +3173,9 @@ export default function App() {
           for (let h = 1; h < numHops - 1; h++) {
             avg = avg * 0.95 + energies[h] * 0.05
             const diff = energies[h] - energies[h - 1]
-            if (diff > 0.015 && energies[h] > avg * 1.25) {
-              onsets[h] = Math.min(1, (energies[h] / (avg || 0.01)) * 0.6)
+            const threshold = Math.max(0.025, avg * 0.35)
+            if (diff > threshold && energies[h] > avg * 1.4) {
+              onsets[h] = Math.min(1, ((diff - threshold) / Math.max(avg, 0.035)) * 0.45)
             }
           }
           beatMapRef.current = { onsets, stepSec }
@@ -2720,6 +3210,18 @@ export default function App() {
         if (a.duration && Number.isFinite(a.duration)) {
           setDuration((p) => (p === a.duration ? p : a.duration))
         }
+        window.sonix?.publishTrayState({
+          title: displayTrack?.title || '',
+          artist: displayTrack?.artist || '',
+          art: overlayArtUrl(displayTrack?.art || ''),
+          playing: playing && !a.paused,
+          position: a.currentTime,
+          duration: Number.isFinite(a.duration) && a.duration > 0 ? a.duration : totalDur,
+          volume,
+          muted,
+          shuffle,
+          repeatMode,
+        })
       }
 
       // A-B loop check (precise while the window is visible; timeupdate covers minimized/occluded)
@@ -2747,12 +3249,6 @@ export default function App() {
           const hopIdx = Math.floor(curTime / stepSec)
           if (hopIdx >= 0 && hopIdx < onsets.length) {
             kick = onsets[hopIdx] || 0
-          }
-        } else {
-          // Snappy rhythmic kick model (128 BPM = 0.46875s per beat)
-          const beatPhase = (curTime % 0.46875) / 0.46875
-          if (beatPhase < 0.12) {
-            kick = Math.pow(1 - beatPhase / 0.12, 2.5) * (0.8 + boost * 0.4)
           }
         }
 
@@ -2792,12 +3288,24 @@ export default function App() {
     }
     id = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(id)
-  }, [playing, bassGain])
+  }, [
+    playing,
+    bassGain,
+    displayTrack?.id,
+    displayTrack?.title,
+    displayTrack?.artist,
+    displayTrack?.art,
+    totalDur,
+    volume,
+    muted,
+    shuffle,
+    repeatMode,
+  ])
 
   // Apply the visualizer CSS variables immediately when their Settings toggles change
   useEffect(() => {
     syncBeatVars(playing ? pulseRef.current : 0)
-  }, [beatReactiveGlow, beatBg, artBounceEnabled, playing])
+  }, [beatReactiveGlow, beatBg, artBounceEnabled, liquidAudioReactive, playing])
 
   // Keep the spectrum in sync when it mounts (Theme 6) or the user seeks while paused
   useEffect(() => {
@@ -2896,9 +3404,54 @@ export default function App() {
     }
   }, [playingTrack?.id])
 
+  async function importYouTubePlaylist(rawUrl: string, saveAsPlaylist = true) {
+    const trimmed = rawUrl.trim()
+    if (!trimmed) return showToast('Paste a public YouTube playlist link first')
+    setYtPlLoading(true)
+    setMsg('Loading YouTube playlist…')
+    try {
+      const res = await fetch(`http://127.0.0.1:45678/playlist?url=${encodeURIComponent(trimmed)}`)
+      const data = await res.json()
+      if (!data?.ok || !Array.isArray(data.tracks) || !data.tracks.length) {
+        const err = data?.error || 'No playable tracks found (make sure the playlist is public).'
+        setMsg(err)
+        showToast(err)
+        return null
+      }
+      const mapped: Track[] = data.tracks.map(mapRawToTrack)
+      setResults(mapped)
+      setFocusIdx(0)
+      setSidebarTab('queue')
+      setLyricsMode(false)
+      setSearchModalOpen(false)
+      if (saveAsPlaylist) {
+        const name = String(data.title || 'YouTube Playlist').trim()
+        const np: Playlist = { id: `pl-yt-${Date.now()}`, name, tracks: mapped }
+        setPlaylists((cur) => [np, ...cur])
+        showToast(`Imported "${name}" (${mapped.length} songs) from YouTube!`)
+      } else {
+        showToast(`Loaded "${data.title || 'YouTube Playlist'}" (${mapped.length} songs)`)
+      }
+      setMsg('')
+      setYtPlUrl('')
+      return mapped
+    } catch {
+      const err = 'Could not fetch playlist — check connection.'
+      setMsg(err)
+      showToast(err)
+      return null
+    } finally {
+      setYtPlLoading(false)
+    }
+  }
+
   async function runSearch(q: string, isInitial = false) {
     const trimmed = q.trim()
     if (!trimmed) return
+    if (!isInitial && /youtube\.com|youtu\.be/i.test(trimmed) && /[?&]list=/i.test(trimmed)) {
+      await importYouTubePlaylist(trimmed, true)
+      return
+    }
     const seq = ++searchSeqRef.current
     setSuggestions([])
     setSearchFocused(false)
@@ -2965,6 +3518,106 @@ export default function App() {
     return { track: list[curIdx + 1], index: curIdx + 1 }
   }
 
+  function clearGaplessPreload() {
+    const preloaded = gaplessTrackRef.current
+    gaplessTrackRef.current = null
+    if (!preloaded || preloaded.audio === audioRef.current) return
+    preloaded.audio.pause()
+    preloaded.audio.removeAttribute('src')
+    preloaded.audio.load()
+  }
+
+  useEffect(() => {
+    const active = audioRef.current
+    const standby = active === primaryAudioRef.current
+      ? secondaryAudioRef.current
+      : primaryAudioRef.current
+    const next = gaplessPlayback && crossfade === 0 && isGaplessEligible(playingTrack)
+      ? computeAutoNext()
+      : null
+
+    if (!standby || !next || !isGaplessEligible(next.track) || next.track.id === playingTrack?.id) {
+      clearGaplessPreload()
+      return
+    }
+
+    const existing = gaplessTrackRef.current
+    if (existing?.audio === standby && existing.track.id === next.track.id) return
+    clearGaplessPreload()
+    standby.crossOrigin = 'anonymous'
+    standby.preload = 'auto'
+    standby.src = next.track.src
+    gaplessTrackRef.current = { ...next, audio: standby }
+    ensureWebAudioGraph(standby)
+    standby.load()
+  }, [
+    gaplessPlayback,
+    crossfade,
+    playingTrack?.id,
+    focusIdx,
+    shuffle,
+    repeatMode,
+    sidebarTab,
+    results,
+    likedTracks,
+  ])
+
+  function startPreloadedTrack() {
+    const next = gaplessTrackRef.current
+    const outgoing = audioRef.current
+    if (
+      !gaplessPlayback ||
+      crossfade !== 0 ||
+      !next ||
+      !outgoing ||
+      next.audio.readyState < HTMLMediaElement.HAVE_FUTURE_DATA
+    ) return false
+
+    audioRef.current = next.audio
+    gaplessTrackRef.current = null
+    next.audio.volume = muted ? 0 : volume
+    next.audio.playbackRate = playbackSpeed
+    ;(next.audio as any).preservesPitch = preservePitch
+    setPlayingTrack(next.track)
+    setFocusIdx(next.index)
+    setStarted(true)
+    setLoadingAudio(true)
+    setTime(0)
+    setDuration(next.audio.duration || next.track.dur)
+    setMsg('')
+    lastFmListenRef.current = {
+      trackId: next.track.id,
+      lastPosition: 0,
+      listenedSeconds: 0,
+      timestamp: Math.floor(Date.now() / 1000),
+      submitted: false,
+    }
+    outgoing.pause()
+    outgoing.removeAttribute('src')
+    outgoing.load()
+    next.audio.play()
+      .then(() => {
+        setLoadingAudio(false)
+        recordPlay(next.track)
+      })
+      .catch(() => {
+        setLoadingAudio(false)
+        setMsg('Could not start the preloaded track.')
+        void playTrack(next.track, next.index)
+      })
+    return true
+  }
+
+  function advancePlaybackAfterEnded() {
+    if (startPreloadedTrack()) return
+    const preloaded = gaplessTrackRef.current
+    if (gaplessPlayback && crossfade === 0 && preloaded) {
+      void playTrack(preloaded.track, preloaded.index)
+      return
+    }
+    void playNext(true)
+  }
+
   function startCrossfade() {
     const a = audioRef.current
     const cur = playingTrack
@@ -2978,6 +3631,7 @@ export default function App() {
     // Park the outgoing song on a second Audio element so its tail can fade out
     stopFadeTail()
     const tail = new Audio()
+    ensureWebAudioGraph(tail)
     tail.src = a.currentSrc || a.src
     try {
       tail.currentTime = a.currentTime
@@ -3037,11 +3691,30 @@ export default function App() {
     idx?: number,
     xfade?: { fadeInSec: number; tail: HTMLAudioElement; fadeOutSec: number }
   ) {
-    const a = audioRef.current
+    let a = audioRef.current
     if (!a || !t) return
-    ensureWebAudioGraph()
+    let alreadyPreloaded = false
+    const preloaded = gaplessTrackRef.current
+    if (
+      !xfade &&
+      gaplessPlayback &&
+      crossfade === 0 &&
+      preloaded?.track.id === t.id
+    ) {
+      const outgoing = a
+      a = preloaded.audio
+      audioRef.current = a
+      gaplessTrackRef.current = null
+      outgoing.pause()
+      outgoing.removeAttribute('src')
+      outgoing.load()
+      alreadyPreloaded = true
+    } else {
+      clearGaplessPreload()
+    }
+    ensureWebAudioGraph(a)
     if (audioCtxRef.current?.state === 'suspended') {
-      audioCtxRef.current.resume()
+      void audioCtxRef.current.resume()
     }
     // A manual song change ends any fade that is still running
     if (fadeTimerRef.current !== null) {
@@ -3054,10 +3727,17 @@ export default function App() {
     const targetIdx = typeof idx === 'number' ? idx : results.findIndex((r) => r.id === t.id)
     if (targetIdx !== -1) setFocusIdx(targetIdx)
     setPlayingTrack(t)
+    lastFmListenRef.current = {
+      trackId: t.id,
+      lastPosition: 0,
+      listenedSeconds: 0,
+      timestamp: Math.floor(Date.now() / 1000),
+      submitted: false,
+    }
     setStarted(true)
     setLoadingAudio(true)
     setMsg('Loading full stream…')
-    a.src = t.src
+    if (!alreadyPreloaded) a.src = t.src
     const fadeInMs = xfade ? Math.max(300, xfade.fadeInSec * 1000) : 0
     a.volume = xfade ? 0 : muted ? 0 : volume
     a.playbackRate = playbackSpeed
@@ -3150,11 +3830,33 @@ export default function App() {
     const target = displayTrack
     if (!target || downloadingTrack) return
     setDownloadingTrack(true)
+    setDownloadProgress({ phase: 'resolving', percent: null, received: 0, total: null })
     showToast(`Saving "${target.title}" to offline library…`)
+    const jobId = `${Date.now()}-${Math.random().toString(36).slice(2)}`
+    const progressUrl = `http://127.0.0.1:45678/download-progress?id=${enc(jobId)}`
+    let progressPollInFlight = false
+    const pollDownloadProgress = async () => {
+      if (progressPollInFlight) return
+      progressPollInFlight = true
+      try {
+        const progressRes = await fetch(progressUrl)
+        if (progressRes.ok) {
+          const progress = await progressRes.json()
+          if (progress.phase === 'resolving' || progress.phase === 'downloading') {
+            setDownloadProgress(progress)
+          }
+        }
+      } catch {
+        // The download request reports the actionable error if the local service is unavailable.
+      } finally {
+        progressPollInFlight = false
+      }
+    }
+    const progressTimer = window.setInterval(() => void pollDownloadProgress(), 250)
     try {
       const qParam = `${target.artist} - ${target.title}`
       const res = await fetch(
-        `http://127.0.0.1:45678/download?q=${enc(qParam)}&id=${enc(target.videoId || '')}&title=${enc(qParam)}`
+        `http://127.0.0.1:45678/download?q=${enc(qParam)}&id=${enc(target.videoId || '')}&title=${enc(qParam)}&job=${enc(jobId)}`
       )
       const data = await res.json()
       if (data.ok) {
@@ -3166,7 +3868,9 @@ export default function App() {
     } catch {
       showToast('Download failed — check local server.')
     } finally {
+      window.clearInterval(progressTimer)
       setDownloadingTrack(false)
+      setDownloadProgress(null)
     }
   }
 
@@ -3219,10 +3923,11 @@ export default function App() {
   // Check GitHub Releases API for Future Updates
   async function checkForGitHubUpdates() {
     setUpdateStatus('checking')
+    setUpdateDlPct(null)
+    setUpdateDlPath('')
     try {
       const res = await fetch(`https://api.github.com/repos/${ghRepo.trim()}/releases/latest`)
       if (!res.ok) {
-        // If repo has no releases yet, treat current v1.0.0 as up to date
         if (res.status === 404) {
           setUpdateStatus('latest')
           return
@@ -3241,13 +3946,51 @@ export default function App() {
         exeUrl: exeAsset?.browser_download_url,
       })
 
-      if (latestTag !== APP_VERSION) {
+      if (isVersionNewer(latestTag, APP_VERSION)) {
         setUpdateStatus('available')
+        setUpdatePromptOpen(true)
       } else {
         setUpdateStatus('latest')
       }
     } catch {
       setUpdateStatus('error')
+    }
+  }
+
+  useEffect(() => {
+    void checkForGitHubUpdates()
+  }, [])
+
+  async function downloadUpdateInApp() {
+    if (!latestRelease?.exeUrl || !window.sonix?.downloadUpdate) {
+      if (latestRelease) sendWindowCmd('open-url', latestRelease.exeUrl || latestRelease.url)
+      return
+    }
+    setUpdateDlPct(0)
+    const res = await window.sonix.downloadUpdate(
+      latestRelease.exeUrl,
+      `SoniX-Setup-${latestRelease.tag}.exe`
+    )
+    if (res?.ok && res.filePath) {
+      setUpdateDlPath(res.filePath)
+      setUpdateDlPct(100)
+      showToast('Update downloaded — click Launch Installer to update!')
+    } else if (res?.error === 'Canceled') {
+      setUpdateDlPct(null)
+      showToast('Update download canceled')
+    } else {
+      setUpdateDlPct(null)
+      showToast(`Update download failed: ${res?.error || 'Error'}`)
+    }
+  }
+
+  async function installDownloadedUpdate() {
+    if (!updateDlPath || !window.sonix?.installUpdate) return
+    const res = await window.sonix.installUpdate(updateDlPath)
+    if (!res?.ok) {
+      showToast(`Could not launch installer: ${res?.error || 'Unknown error'}`)
+    } else {
+      showToast('Launching SoniX installer…')
     }
   }
 
@@ -3294,6 +4037,13 @@ export default function App() {
       const a = audioRef.current
       if (a) {
         a.currentTime = 0
+        lastFmListenRef.current = {
+          trackId: playingTrack.id,
+          lastPosition: 0,
+          listenedSeconds: 0,
+          timestamp: Math.floor(Date.now() / 1000),
+          submitted: false,
+        }
         a.play()
         return
       }
@@ -3830,6 +4580,16 @@ export default function App() {
     else if (c === 'volup') changeVolume(volume + 0.05)
     else if (c === 'voldown') changeVolume(volume - 0.05)
   }
+  trayCmdRef.current = (command) => {
+    if (command.action === 'toggle') togglePlay()
+    else if (command.action === 'next') void playNext()
+    else if (command.action === 'prev') playPrev()
+    else if (command.action === 'shuffle') setShuffle((current: boolean) => !current)
+    else if (command.action === 'repeat') cycleRepeatMode()
+    else if (command.action === 'mute') toggleMute()
+    else if (command.action === 'seek') seekTo(totalDur > 0 ? command.value / totalDur : 0)
+    else if (command.action === 'volume') changeVolume(command.value)
+  }
 
   const lt = time + offset
   seekLineRef.current = (t: number) => {
@@ -4327,6 +5087,151 @@ export default function App() {
         )}
       </AnimatePresence>
 
+      <AnimatePresence>
+        {whatsNewOpen && (
+          <motion.div
+            className="studio-modal-backdrop whats-new-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={dismissWhatsNew}
+          >
+            <motion.section
+              className="studio-modal-card whats-new-card"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="whats-new-title"
+              initial={{ opacity: 0, y: 20, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 12, scale: 0.97 }}
+              onClick={(event) => event.stopPropagation()}
+            >
+              <div className="whats-new-heading">
+                <span className="whats-new-logo"><Icon name="disc" size={20} /></span>
+                <div className="whats-new-heading-copy">
+                  <div className="whats-new-kicker">WELCOME TO SONIX · V{APP_VERSION}</div>
+                  <h1 id="whats-new-title">More control over your listening.</h1>
+                  <p>Here are the latest playback upgrades.</p>
+                </div>
+                <button className="top-pill icon-pill" onClick={dismissWhatsNew} title="Close welcome screen">
+                  <Icon name="x" size={14} />
+                </button>
+              </div>
+
+              <div className="whats-new-highlights">
+                <div className="whats-new-item">
+                  <span className="whats-new-item-icon"><Icon name="wave" size={17} /></span>
+                  <span><strong>Gapless local playback</strong><small>Preloads the next local track to reduce pauses between songs.</small></span>
+                </div>
+                <div className="whats-new-item">
+                  <span className="whats-new-item-icon"><Icon name="sliders" size={17} /></span>
+                  <span><strong>Five-band equalizer</strong><small>Tune bass, mids and treble live in the Audio DSP Studio.</small></span>
+                </div>
+                <div className="whats-new-item">
+                  <span className="whats-new-item-icon"><Icon name="globe" size={17} /></span>
+                  <span><strong>Last.fm scrobbling</strong><small>Connect your account in System settings to share eligible listens.</small></span>
+                </div>
+              </div>
+
+              <div className="whats-new-footer">
+                <span>Enjoy the music.</span>
+                <button className="top-pill active whats-new-start" onClick={dismissWhatsNew}>
+                  Start listening <Icon name="chevron-right" size={14} />
+                </button>
+              </div>
+            </motion.section>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {updatePromptOpen && !whatsNewOpen && latestRelease && (
+          <motion.div
+            className="studio-modal-backdrop whats-new-backdrop update-prompt-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setUpdatePromptOpen(false)}
+          >
+            <motion.section
+              className="studio-modal-card whats-new-card update-prompt-card"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="update-prompt-title"
+              initial={{ opacity: 0, y: 20, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 12, scale: 0.97 }}
+              onClick={(event) => event.stopPropagation()}
+            >
+              <div className="whats-new-heading">
+                <span className="whats-new-logo"><Icon name="sparkles" size={20} /></span>
+                <div className="whats-new-heading-copy">
+                  <div className="whats-new-kicker">SONIX UPDATE · {latestRelease.tag}</div>
+                  <h1 id="update-prompt-title">A new version is ready.</h1>
+                  <p>You’re running v{APP_VERSION}. Download the latest release from GitHub.</p>
+                </div>
+                <button
+                  className="top-pill icon-pill"
+                  onClick={() => setUpdatePromptOpen(false)}
+                  title="Remind me later"
+                >
+                  <Icon name="x" size={14} />
+                </button>
+              </div>
+              <pre className="release-notes">{latestRelease.notes}</pre>
+              {updateDlPct !== null && (
+                <div style={{ margin: '10px 0 6px' }}>
+                  <div style={{ height: 6, borderRadius: 999, background: 'rgba(255,255,255,0.12)', overflow: 'hidden' }}>
+                    <div
+                      style={{
+                        height: '100%',
+                        width: `${updateDlPct}%`,
+                        background: 'var(--accent, #ff7b24)',
+                        transition: 'width 0.15s linear',
+                      }}
+                    />
+                  </div>
+                  <div style={{ fontSize: 11.5, opacity: 0.72, marginTop: 4 }}>
+                    {updateDlPath ? 'Ready to install!' : `Downloading SoniX ${latestRelease.tag}… ${updateDlPct}%`}
+                  </div>
+                </div>
+              )}
+              <div className="whats-new-footer">
+                {updateDlPct !== null && !updateDlPath ? (
+                  <button
+                    className="top-pill"
+                    onClick={() => window.sonix?.cancelUpdate?.()}
+                  >
+                    Cancel download
+                  </button>
+                ) : (
+                  <button className="top-pill" onClick={() => setUpdatePromptOpen(false)}>
+                    Remind me later
+                  </button>
+                )}
+                {updateDlPath ? (
+                  <button
+                    className="top-pill active whats-new-start"
+                    onClick={() => void installDownloadedUpdate()}
+                  >
+                    <Icon name="check" size={13} /> Launch installer ({latestRelease.tag})
+                  </button>
+                ) : (
+                  <button
+                    className="top-pill active whats-new-start"
+                    disabled={updateDlPct !== null}
+                    onClick={() => void downloadUpdateInApp()}
+                  >
+                    <Icon name="download" size={13} />{' '}
+                    {updateDlPct !== null ? `Downloading… ${updateDlPct}%` : 'Download update'}
+                  </button>
+                )}
+              </div>
+            </motion.section>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* Fullscreen Background Video (Custom Local Loop or Official YT Music Video) or Album Cover */}
       {videoMode && (customVideoUrl || (displayTrack && !vidFailed)) ? (
         <video
@@ -4368,15 +5273,51 @@ export default function App() {
       )}
 
       <audio
-        ref={audioRef}
+        ref={(element) => {
+          primaryAudioRef.current = element
+          if (element && !audioRef.current) audioRef.current = element
+        }}
         crossOrigin="anonymous"
-        onPlay={() => {
+        onPlay={(event) => {
+          if (event.currentTarget !== audioRef.current) return
           setPlaying(true)
           setLoadingAudio(false)
         }}
-        onPause={() => setPlaying(false)}
-        onTimeUpdate={enforceAbLoop}
-        onEnded={() => playNext(true)}
+        onPause={(event) => {
+          if (event.currentTarget === audioRef.current) setPlaying(false)
+        }}
+        onTimeUpdate={(event) => {
+          if (event.currentTarget === audioRef.current) enforceAbLoop()
+        }}
+        onEnded={(event) => {
+          if (event.currentTarget !== audioRef.current) return
+          advancePlaybackAfterEnded()
+        }}
+      />
+      <audio
+        ref={(element) => {
+          secondaryAudioRef.current = element
+        }}
+        crossOrigin="anonymous"
+        preload="none"
+        aria-hidden="true"
+        tabIndex={-1}
+        style={{ display: 'none' }}
+        onPlay={(event) => {
+          if (event.currentTarget !== audioRef.current) return
+          setPlaying(true)
+          setLoadingAudio(false)
+        }}
+        onPause={(event) => {
+          if (event.currentTarget === audioRef.current) setPlaying(false)
+        }}
+        onTimeUpdate={(event) => {
+          if (event.currentTarget === audioRef.current) enforceAbLoop()
+        }}
+        onEnded={(event) => {
+          if (event.currentTarget !== audioRef.current) return
+          advancePlaybackAfterEnded()
+        }}
       />
 
       {/* Top Bar with All 9 Themes + Instant YouTube Music Search Dropdown */}
@@ -4478,19 +5419,59 @@ export default function App() {
         </div>
 
         <div className="top-actions">
-          <div className="top-select-wrap" title="Change theme layout">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></svg>
-            <select
-              className="top-select"
-              value={themeId}
-              onChange={(e) => setThemeId(Number(e.target.value) as ThemeId)}
+          <div className="theme-picker" ref={themePickerRef}>
+            <button
+              type="button"
+              className="theme-picker-trigger"
+              onClick={() => setThemePickerOpen((open) => !open)}
+              aria-haspopup="menu"
+              aria-expanded={themePickerOpen}
+              aria-controls="theme-picker-menu"
+              title={`Change theme layout · ${THEMES[themeId].name}`}
             >
-              {(Object.keys(THEMES) as unknown as ThemeId[]).map((k) => (
-                <option key={k} value={k}>
-                  {THEMES[k].name}
-                </option>
-              ))}
-            </select>
+              <span
+                key={themeSparkleKey}
+                className={'theme-picker-sparkle' + (themeSparkleKey ? ' is-sparking' : '')}
+              >
+                <Icon name="sparkles" size={16} />
+              </span>
+              <span className="theme-picker-label">
+                <small>APPEARANCE</small>
+                <strong>{THEMES[themeId].name.replace(/^Theme \d+ · /, '')}</strong>
+              </span>
+              <Icon name={themePickerOpen ? 'chevron-up' : 'chevron-down'} size={13} />
+            </button>
+            <AnimatePresence>
+              {themePickerOpen && (
+                <motion.div
+                  id="theme-picker-menu"
+                  className="theme-picker-menu"
+                  role="menu"
+                  aria-label="Choose a theme"
+                  initial={{ opacity: 0, y: -6, scale: 0.97 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: -4, scale: 0.98 }}
+                  transition={{ duration: 0.16 }}
+                >
+                  <div className="theme-picker-heading">CHOOSE YOUR LOOK</div>
+                  {(Object.keys(THEMES) as unknown as ThemeId[]).map((theme) => (
+                    <button
+                      type="button"
+                      key={theme}
+                      className={'theme-picker-option' + (theme === themeId ? ' active' : '')}
+                      onClick={() => chooseTheme(theme)}
+                      role="menuitemradio"
+                      aria-checked={theme === themeId}
+                    >
+                      <span className="theme-picker-number">{String(theme).padStart(2, '0')}</span>
+                      <span className="theme-picker-option-name">{THEMES[theme].name.replace(/^Theme \d+ · /, '')}</span>
+                      <span className="theme-picker-swatch" style={{ backgroundColor: THEMES[theme].accent }} />
+                      {theme === themeId && <Icon name="check" size={14} />}
+                    </button>
+                  ))}
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
           <button
             className={'hud-svg-btn top-btn' + (videoMode ? ' active' : '')}
@@ -4550,42 +5531,94 @@ export default function App() {
                 ))}
               </div>
 
+              <div className="eq-panel">
+                <div className="eq-panel-head">
+                  <div>
+                    <strong>Five-band equalizer</strong>
+                    <span>Adjust playback from bass to air.</span>
+                  </div>
+                  <label className="dsp-check">
+                    <input
+                      type="checkbox"
+                      checked={equalizerEnabled}
+                      onChange={(event) => setEqualizerEnabled(event.target.checked)}
+                    />
+                    <span>On</span>
+                  </label>
+                  <button
+                    className="top-pill"
+                    onClick={() => setEqualizerGains(EQ_BANDS.map(() => 0))}
+                    title="Reset all equalizer bands"
+                  >
+                    Reset
+                  </button>
+                </div>
+                <div className="eq-bands">
+                  {EQ_BANDS.map((band, index) => (
+                    <label className="eq-band" key={band.frequency}>
+                      <span>{band.label}</span>
+                      <input
+                        type="range"
+                        min="-12"
+                        max="12"
+                        step="1"
+                        value={equalizerGains[index] ?? 0}
+                        aria-label={`${band.label} equalizer gain`}
+                        onChange={(event) => {
+                          const gain = Number(event.target.value)
+                          setEqualizerGains((current) =>
+                            current.map((value, i) => (i === index ? gain : value))
+                          )
+                        }}
+                      />
+                      <small>{(equalizerGains[index] ?? 0) > 0 ? '+' : ''}{equalizerGains[index] ?? 0} dB</small>
+                    </label>
+                  ))}
+                </div>
+              </div>
+
               <div className="dsp-sliders">
                 <div className="dsp-row">
                   <span>Sub-Bass Boost (110Hz)</span>
                   <strong>{bassGain > 0 ? `+${bassGain}` : bassGain} dB</strong>
-                  <input
-                    type="range"
-                    min="-6"
-                    max="15"
-                    step="1"
-                    value={bassGain}
-                    onChange={(e) => setBassGain(Number(e.target.value))}
-                  />
+                  <LiquidMotion anchor="bottom" className="liquid-slider dsp-liquid-slider" squash={0.05} maxStretch={0.025} magnetDistance={1.5}>
+                    <input
+                      type="range"
+                      min="-6"
+                      max="15"
+                      step="1"
+                      value={bassGain}
+                      onChange={(e) => setBassGain(Number(e.target.value))}
+                    />
+                  </LiquidMotion>
                 </div>
                 <div className="dsp-row">
                   <span>Treble Air / Presence</span>
                   <strong>{trebleGain > 0 ? `+${trebleGain}` : trebleGain} dB</strong>
-                  <input
-                    type="range"
-                    min="-6"
-                    max="12"
-                    step="1"
-                    value={trebleGain}
-                    onChange={(e) => setTrebleGain(Number(e.target.value))}
-                  />
+                  <LiquidMotion anchor="bottom" className="liquid-slider dsp-liquid-slider" squash={0.05} maxStretch={0.025} magnetDistance={1.5}>
+                    <input
+                      type="range"
+                      min="-6"
+                      max="12"
+                      step="1"
+                      value={trebleGain}
+                      onChange={(e) => setTrebleGain(Number(e.target.value))}
+                    />
+                  </LiquidMotion>
                 </div>
                 <div className="dsp-row">
                   <span>Tape Speed / Pitch</span>
                   <strong>{playbackSpeed.toFixed(2)}x</strong>
-                  <input
-                    type="range"
-                    min="0.70"
-                    max="1.35"
-                    step="0.02"
-                    value={playbackSpeed}
-                    onChange={(e) => setPlaybackSpeed(Number(e.target.value))}
-                  />
+                  <LiquidMotion anchor="bottom" className="liquid-slider dsp-liquid-slider" squash={0.05} maxStretch={0.025} magnetDistance={1.5}>
+                    <input
+                      type="range"
+                      min="0.70"
+                      max="1.35"
+                      step="0.02"
+                      value={playbackSpeed}
+                      onChange={(e) => setPlaybackSpeed(Number(e.target.value))}
+                    />
+                  </LiquidMotion>
                 </div>
                 <label className="dsp-check">
                   <input
@@ -4773,6 +5806,18 @@ export default function App() {
                       type="checkbox"
                       checked={artBounceEnabled}
                       onChange={(e) => setArtBounceEnabled(e.target.checked)}
+                    />
+                  </label>
+
+                  <label className="set-toggle-row">
+                    <div>
+                      <div className="st-name title-with-icon"><Icon name="sparkles" size={14} /> Beat-Reactive Liquid Glass</div>
+                      <div className="st-desc">Add a subtle, clamped spring pulse to player controls (off by default)</div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={liquidAudioReactive}
+                      onChange={(e) => setLiquidAudioReactive(e.target.checked)}
                     />
                   </label>
 
@@ -5173,6 +6218,17 @@ export default function App() {
                       Blend the last seconds of a local-library song, preview or dropped file into the next song.
                       Streaming songs from YouTube cannot be crossfaded because only one stream is available at a time.
                     </div>
+                    <label className="set-toggle-row">
+                      <div>
+                        <strong>Gapless local playback</strong>
+                        <small>Preload the next local-library track to reduce pauses. Crossfade takes priority; decoder padding can still vary by file format.</small>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={gaplessPlayback}
+                        onChange={(event) => setGaplessPlayback(event.target.checked)}
+                      />
+                    </label>
                     <div className="set-slider-row">
                       <span className="set-label">Crossfade length</span>
                       <select
@@ -5187,6 +6243,109 @@ export default function App() {
                         <option value={12}>12 seconds</option>
                       </select>
                     </div>
+                  </div>
+
+                  <div className="set-section-label"><span>Listening services</span></div>
+                  <div className="storage-box">
+                    <div className="st-name title-with-icon"><Icon name="wave" size={14} /> Last.fm scrobbling</div>
+                    <div className="st-desc">
+                      Send a track to Last.fm after you have listened to at least half of it or four minutes, whichever comes first.
+                      Tracks shorter than 30 seconds are not scrobbled. Your API credentials are encrypted in this Windows user account.
+                    </div>
+
+                    {(!lastFmStatus.configured || lastFmEditCredentials) && (
+                      <div className="lastfm-credentials">
+                        <div className="set-note">
+                          Create a Last.fm API application at last.fm/api/account/create, then enter its API key and shared secret.
+                        </div>
+                        <label className="lastfm-field">
+                          <span>API key</span>
+                          <input
+                            className="search-input"
+                            value={lastFmApiKey}
+                            onChange={(event) => setLastFmApiKey(event.target.value)}
+                            autoComplete="off"
+                            spellCheck={false}
+                          />
+                        </label>
+                        <label className="lastfm-field">
+                          <span>Shared secret</span>
+                          <input
+                            className="search-input"
+                            type="password"
+                            value={lastFmApiSecret}
+                            onChange={(event) => setLastFmApiSecret(event.target.value)}
+                            autoComplete="new-password"
+                          />
+                        </label>
+                        <button
+                          className="top-pill active"
+                          onClick={saveLastFmSetup}
+                          disabled={lastFmBusy || !lastFmApiKey.trim() || !lastFmApiSecret.trim()}
+                        >
+                          <Icon name="save" size={13} /> Save credentials securely
+                        </button>
+                      </div>
+                    )}
+
+                    {lastFmStatus.configured && !lastFmEditCredentials && (
+                      <button
+                        className="top-pill"
+                        style={{ marginTop: 10 }}
+                        onClick={() => setLastFmEditCredentials(true)}
+                        disabled={lastFmBusy}
+                      >
+                        Change API credentials
+                      </button>
+                    )}
+
+                    {lastFmStatus.configured && !lastFmStatus.connected && (
+                      <div className="set-actions-row" style={{ marginTop: 10 }}>
+                        {!lastFmAuthorizationPending ? (
+                          <button
+                            className="top-pill active"
+                            onClick={beginLastFmAuthorization}
+                            disabled={lastFmBusy}
+                          >
+                            <Icon name="globe" size={13} /> Connect Last.fm
+                          </button>
+                        ) : (
+                          <button
+                            className="top-pill active"
+                            onClick={completeLastFmAuthorization}
+                            disabled={lastFmBusy}
+                          >
+                            <Icon name="check" size={13} /> I authorized SoniX
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {lastFmStatus.connected && (
+                      <div className="lastfm-connected">
+                        <div className="set-note">Connected as <strong>{lastFmStatus.username}</strong></div>
+                        <label className="set-toggle-row">
+                          <div>
+                            <strong>Enable scrobbling</strong>
+                            <small>Only listening activity is sent to Last.fm.</small>
+                          </div>
+                          <input
+                            type="checkbox"
+                            checked={lastFmEnabled}
+                            onChange={(event) => setLastFmEnabled(event.target.checked)}
+                          />
+                        </label>
+                        <button
+                          className="top-pill"
+                          onClick={disconnectLastFmAccount}
+                          disabled={lastFmBusy}
+                        >
+                          Disconnect account
+                        </button>
+                      </div>
+                    )}
+
+                    {!!lastFmError && <div className="set-warn">{lastFmError}</div>}
                   </div>
 
                   <div className="set-section-label"><span>Data &amp; Backup</span></div>
@@ -5526,38 +6685,48 @@ export default function App() {
                           <Icon name="sparkles" size={15} /> New Update Available: {latestRelease.tag}
                         </div>
                         <pre className="release-notes">{latestRelease.notes}</pre>
+                        {updateDlPct !== null && (
+                          <div style={{ marginBottom: 10 }}>
+                            <div style={{ height: 6, borderRadius: 999, background: 'rgba(255,255,255,0.12)', overflow: 'hidden' }}>
+                              <div
+                                style={{
+                                  height: '100%',
+                                  width: `${updateDlPct}%`,
+                                  background: 'var(--accent, #ff7b24)',
+                                  transition: 'width 0.15s linear',
+                                }}
+                              />
+                            </div>
+                          </div>
+                        )}
                         <div className="set-actions-row">
                           {latestRelease.exeUrl && window.sonix?.downloadUpdate ? (
                             updateDlPath ? (
                               <button
                                 className="top-pill active"
-                                onClick={() => window.sonix?.installUpdate?.(updateDlPath)}
+                                onClick={() => void installDownloadedUpdate()}
                               >
                                 <Icon name="check" size={13} /> Launch Installer ({latestRelease.tag})
                               </button>
                             ) : (
-                              <button
-                                className="top-pill active"
-                                disabled={updateDlPct !== null}
-                                onClick={async () => {
-                                  setUpdateDlPct(0)
-                                  const res = await window.sonix?.downloadUpdate?.(
-                                    latestRelease.exeUrl!,
-                                    `SoniX-Setup-${latestRelease.tag}.exe`
-                                  )
-                                  if (res?.ok && res.filePath) {
-                                    setUpdateDlPath(res.filePath)
-                                    setUpdateDlPct(100)
-                                    showToast('Update downloaded — ready to install!')
-                                  } else {
-                                    setUpdateDlPct(null)
-                                    showToast(`Update download failed: ${res?.error || 'Error'}`)
-                                  }
-                                }}
-                              >
-                                <Icon name="download" size={13} />{' '}
-                                {updateDlPct !== null ? `Downloading… ${updateDlPct}%` : 'Download & Install In-App'}
-                              </button>
+                              <>
+                                <button
+                                  className="top-pill active"
+                                  disabled={updateDlPct !== null}
+                                  onClick={() => void downloadUpdateInApp()}
+                                >
+                                  <Icon name="download" size={13} />{' '}
+                                  {updateDlPct !== null ? `Downloading… ${updateDlPct}%` : 'Download & Install In-App'}
+                                </button>
+                                {updateDlPct !== null && (
+                                  <button
+                                    className="top-pill"
+                                    onClick={() => window.sonix?.cancelUpdate?.()}
+                                  >
+                                    Cancel
+                                  </button>
+                                )}
+                              </>
                             )
                           ) : (
                             <button
@@ -6146,6 +7315,24 @@ export default function App() {
                           Import .m3u
                         </button>
                       </div>
+                      <div className="lib-tools" style={{ marginTop: 6 }}>
+                        <input
+                          className="lib-search"
+                          placeholder="Paste a public YouTube playlist link (https://youtube.com/playlist?list=…)…"
+                          value={ytPlUrl}
+                          onChange={(e) => setYtPlUrl(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && ytPlUrl.trim()) void importYouTubePlaylist(ytPlUrl, true)
+                          }}
+                        />
+                        <button
+                          className="lib-btn accent"
+                          disabled={ytPlLoading || !ytPlUrl.trim()}
+                          onClick={() => void importYouTubePlaylist(ytPlUrl, true)}
+                        >
+                          {ytPlLoading ? 'Loading…' : 'Import YT Playlist'}
+                        </button>
+                      </div>
                       {smartPlaylists.length > 0 && (
                         <div style={{ marginBottom: 12 }}>
                           <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: 1, opacity: 0.55, textTransform: 'uppercase', margin: '4px 0 8px' }}>
@@ -6502,7 +7689,7 @@ export default function App() {
                 onClick={() => setSidebarTab((t) => (t === 'queue' ? 'likes' : 'queue'))}
                 title="Toggle Liked Songs Playlist"
               >
-                <Icon name="heart" size={15} filled={sidebarTab === 'likes'} />
+                <Icon name="heart" size={16} filled={sidebarTab === 'likes'} />
               </button>
             </div>
 
@@ -7134,25 +8321,18 @@ export default function App() {
                 </button>
               )}
               {([1, 2, 3, 4, 5, 6, 7, 8, 9] as ThemeId[]).map((n) => (
-                <span
+                <button
+                  type="button"
                   key={n}
                   className={'dot' + (n === themeId ? ' on' : '')}
                   onClick={() => setThemeId(n)}
+                  aria-label={`Switch to ${THEMES[n].name}`}
+                  aria-pressed={n === themeId}
                   title={THEMES[n].name}
                 />
               ))}
             </div>
-            <div className={'hud-tools' + (hudToolsActive ? ' has-active' : '')}>
-              <button
-                type="button"
-                className="hud-tools-trigger"
-                title="Quick tools"
-                aria-label="Quick tools"
-                aria-haspopup="true"
-              >
-                <Icon name="more" size={16} />
-                {hudToolsActive && <span className="hud-tools-dot" />}
-              </button>
+            <div className="hud-tools">
               <div className="hud-tools-tray" role="toolbar" aria-label="Quick tools">
                 <button
                   className={'hud-svg-btn' + (dspPreset !== 'normal' ? ' active pill' : '')}
@@ -7170,11 +8350,47 @@ export default function App() {
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="2" /><path d="M16.2 7.8a6 6 0 0 1 0 8.4" /><path d="M7.8 16.2a6 6 0 0 1 0-8.4" /><path d="M19.1 4.9a10 10 0 0 1 0 14.2" /><path d="M4.9 19.1a10 10 0 0 1 0-14.2" /></svg>
                 </button>
                 <button
-                  className={'hud-svg-btn' + (downloadingTrack ? ' active' : '')}
+                  className={'hud-svg-btn download-progress-btn' + (downloadingTrack ? ' active' : '')}
                   onClick={downloadCurrentTrack}
-                  title="Save Song to Offline Library"
+                  title={
+                    !downloadingTrack
+                      ? 'Save Song to Offline Library'
+                      : downloadProgress?.phase === 'resolving'
+                        ? 'Finding audio stream…'
+                        : downloadProgress?.percent === null || !downloadProgress
+                          ? 'Downloading…'
+                          : `Downloading ${downloadProgress.percent}%`
+                  }
+                  aria-label={
+                    downloadingTrack
+                      ? downloadProgress?.percent === null || !downloadProgress
+                        ? 'Downloading current song'
+                        : `Downloading current song, ${downloadProgress.percent}%`
+                      : 'Save current song to offline library'
+                  }
+                  aria-busy={downloadingTrack}
+                  disabled={downloadingTrack || !displayTrack}
                 >
-                  {downloadingTrack ? <span className="play-spinner" /> : (
+                  {downloadingTrack ? (
+                    <>
+                      <span className={'download-progress-ring' + (downloadProgress?.percent == null ? ' indeterminate' : '')} aria-hidden="true">
+                        <svg viewBox="0 0 24 24">
+                          <circle className="download-progress-track" cx="12" cy="12" r="9" />
+                          <circle
+                            className="download-progress-value"
+                            cx="12"
+                            cy="12"
+                            r="9"
+                            style={{
+                              strokeDasharray: `${2 * Math.PI * 9}`,
+                              strokeDashoffset: `${2 * Math.PI * 9 * (1 - (downloadProgress?.percent ?? 0) / 100)}`,
+                            }}
+                          />
+                        </svg>
+                      </span>
+                      <span>{downloadProgress?.percent == null ? '…' : `${downloadProgress.percent}%`}</span>
+                    </>
+                  ) : (
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
                   )}
                 </button>
@@ -7185,13 +8401,6 @@ export default function App() {
                 >
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9" /><polyline points="12 7 12 12 15 14" /></svg>
                   {sleepRemaining !== null && <span>{`${Math.ceil(sleepRemaining / 60)}m`}</span>}
-                </button>
-                <button
-                  className={'hud-svg-btn' + (searchModalOpen ? ' active' : '')}
-                  onClick={() => setSearchModalOpen(!searchModalOpen)}
-                  title="Search Songs (/ or Ctrl+F)"
-                >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="7" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></svg>
                 </button>
                 {window.sonix && (
                   <button
@@ -7225,23 +8434,7 @@ export default function App() {
                   />
                 </div>
               ) : (
-                <div
-                  className="pill-scrubber-track"
-                  onClick={(e) => {
-                    const rect = e.currentTarget.getBoundingClientRect()
-                    seekTo((e.clientX - rect.left) / rect.width)
-                  }}
-                  title="Click anywhere to seek"
-                >
-                  <div
-                    className="pill-scrubber-fill"
-                    style={{ width: `${progress * 100}%` }}
-                  />
-                  <div
-                    className="pill-scrubber-thumb"
-                    style={{ left: `${progress * 100}%` }}
-                  />
-                </div>
+                <PillScrubber progress={progress} onSeek={seekTo} />
               )}
               <span className="scrubber-time">
                 -{fmtPad(Math.max(0, totalDur - time))}
@@ -7251,84 +8444,98 @@ export default function App() {
 
           {themeId === 1 || themeId === 6 || themeId === 8 ? (
             <>
-              <GlassDock bend={glassBend} bounce={glassBounce} blur={glassBlur} art={displayTrack ? getArtworkUrl(displayTrack) : ''}>
-                <div className="ib-pill-bar">
-              <span className="rec-dot" />
-              <button
-                className={'ib-ctl queue-mode-btn' + (shuffle ? ' active' : '')}
-                onClick={() => setShuffle(!shuffle)}
-                title={shuffle ? 'Shuffle: ON' : 'Shuffle: OFF'}
-              >
-                <ShuffleIcon size={15} />
-              </button>
-              <button
-                className={'ib-ctl queue-mode-btn' + (repeatMode !== 'off' ? ' active' : '')}
-                onClick={cycleRepeatMode}
-                title={`Repeat: ${repeatMode === 'one' ? 'Repeat 1 Song' : repeatMode === 'all' ? 'Repeat All' : 'OFF'}`}
-              >
-                <RepeatIcon mode={repeatMode} size={15} />
-              </button>
-              <AbLoopButton abLoop={abLoop} onCycle={cycleAbLoop} />
-              <button className="ib-ctl" onClick={playPrev} title="Previous">
-                <PrevIcon size={16} />
-              </button>
-              <button className="ib-ctl play-pause" onClick={togglePlay} title={playing ? 'Pause' : 'Play'}>
-                {loadingAudio ? <span className="play-spinner" /> : playing ? <PauseIcon size={17} /> : <PlayIcon size={17} />}
-              </button>
-              <button className="ib-ctl" onClick={() => playNext()} title="Next">
-                <NextIcon size={16} />
-              </button>
+            <GlassDock bend={glassBend} bounce={glassBounce} blur={glassBlur} art={displayTrack ? getArtworkUrl(displayTrack) : ''}>
+            <div className="ib-pill-bar">
+              <LiquidMotion anchor="bottom" className="liquid-circle">
+                <button
+                  className={'ib-ctl queue-mode-btn' + (shuffle ? ' active' : '')}
+                  onClick={() => setShuffle(!shuffle)}
+                  title={shuffle ? 'Shuffle: ON' : 'Shuffle: OFF'}
+                >
+                  <ShuffleIcon size={15} />
+                </button>
+              </LiquidMotion>
+              <LiquidMotion anchor="bottom" className="liquid-circle">
+                <button
+                  className={'ib-ctl queue-mode-btn' + (repeatMode !== 'off' ? ' active' : '')}
+                  onClick={cycleRepeatMode}
+                  title={`Repeat: ${repeatMode === 'one' ? 'Repeat 1 Song' : repeatMode === 'all' ? 'Repeat All' : 'OFF'}`}
+                >
+                  <RepeatIcon mode={repeatMode} size={15} />
+                </button>
+              </LiquidMotion>
+              <LiquidMotion anchor="bottom" className="liquid-circle">
+                <AbLoopButton abLoop={abLoop} onCycle={cycleAbLoop} />
+              </LiquidMotion>
+              <LiquidMotion anchor="bottom" className="liquid-circle">
+                <button className="ib-ctl" onClick={playPrev} title="Previous">
+                  <PrevIcon size={16} />
+                </button>
+              </LiquidMotion>
+              <LiquidMotion anchor="center" className="liquid-circle">
+                <button className="ib-ctl play-pause" onClick={togglePlay} title={playing ? 'Pause' : 'Play'}>
+                  {loadingAudio ? <span className="play-spinner" /> : playing ? <PauseIcon size={17} /> : <PlayIcon size={17} />}
+                </button>
+              </LiquidMotion>
+              <LiquidMotion anchor="bottom" className="liquid-circle">
+                <button className="ib-ctl" onClick={() => playNext()} title="Next">
+                  <NextIcon size={16} />
+                </button>
+              </LiquidMotion>
 
-              <div className="ib-track-box">
-                <img
-                  key={displayTrack?.id || displayTrack?.videoId || 'bottom-track-art'}
-                  src={getArtworkUrl(displayTrack)}
-                  alt=""
-                  onError={(e) => handleImageFallback(e, displayTrack)}
-                />
-                <div className="ib-track-meta">
-                  <div className="ib-t">{displayTrack?.title ?? 'Select a song'}</div>
-                  <div className="ib-a">
-                    {displayTrack?.artist} — {displayTrack?.album}
+              <LiquidMotion anchor="bottom" className="liquid-dock-item" squash={0.025} maxStretch={0.02} magnetDistance={1.5}>
+                <div className="ib-track-box">
+                  <img
+                    key={displayTrack?.id || displayTrack?.videoId || 'bottom-track-art'}
+                    src={getArtworkUrl(displayTrack)}
+                    alt=""
+                    onError={(e) => handleImageFallback(e, displayTrack)}
+                  />
+                  <div className="ib-track-meta">
+                    <div className="ib-t">{displayTrack?.title ?? 'Select a song'}</div>
+                    <div className="ib-a">
+                      {displayTrack?.artist} — {displayTrack?.album}
+                    </div>
                   </div>
+                  <LiquidMotion anchor="bottom" className="liquid-circle">
+                    <button
+                      className={'ib-sub-btn' + (likedIds[displayTrack?.id || ''] ? ' liked' : '')}
+                      onClick={() => toggleLike(displayTrack)}
+                      title="Favorite"
+                    >
+                      <Icon name="heart" size={15} filled={!!likedIds[displayTrack?.id || '']} />
+                    </button>
+                  </LiquidMotion>
+                  <LiquidMotion anchor="bottom" className="liquid-circle">
+                    <button
+                      className="ib-sub-btn"
+                      onClick={() => setSyncPopupOpen(!syncPopupOpen)}
+                      title="Lyric Sync Offset"
+                    >
+                      •••
+                    </button>
+                  </LiquidMotion>
                 </div>
-                <button
-                  className={'ib-sub-btn' + (likedIds[displayTrack?.id || ''] ? ' liked' : '')}
-                  onClick={() => toggleLike(displayTrack)}
-                  title="Favorite"
-                >
-                  <Icon name="heart" size={15} filled={!!likedIds[displayTrack?.id || '']} />
-                </button>
-                <button
-                  className="ib-sub-btn"
-                  onClick={() => setSyncPopupOpen(!syncPopupOpen)}
-                  title="Lyric Sync Offset"
-                >
-                  •••
-                </button>
-              </div>
+              </LiquidMotion>
 
-              <button
-                className={'ib-ico-btn' + (lyricsMode ? ' active' : '')}
-                onClick={() => setLyricsMode(!lyricsMode)}
-                title="Toggle Lyrics Stage (L)"
-              >
-                <Icon name="chat" size={15} />
-              </button>
-              <button
-                className="ib-ico-btn"
-                onClick={() => setThemeId(((themeId % 9) + 1) as ThemeId)}
-                title="Next Theme Layout"
-              >
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></svg>
-              </button>
-              <button
-                className={'ib-ico-btn' + (!sidebarVisible ? ' active' : '')}
-                onClick={() => setSidebarVisible(!sidebarVisible)}
-                title="Toggle Left Tracklist"
-              >
-                <Icon name="panel" size={15} />
-              </button>
+              <LiquidMotion anchor="bottom" className="liquid-circle">
+                <button
+                  className={'ib-ico-btn' + (lyricsMode ? ' active' : '')}
+                  onClick={() => setLyricsMode(!lyricsMode)}
+                  title="Toggle Lyrics Stage (L)"
+                >
+                  <Icon name="chat" size={15} />
+                </button>
+              </LiquidMotion>
+              <LiquidMotion anchor="bottom" className="liquid-circle">
+                <button
+                  className={'ib-ico-btn' + (!sidebarVisible ? ' active' : '')}
+                  onClick={() => setSidebarVisible(!sidebarVisible)}
+                  title="Toggle Left Tracklist"
+                >
+                  <Icon name="panel" size={15} />
+                </button>
+              </LiquidMotion>
               <VolumeControl volume={volume} muted={muted} onChange={changeVolume} onToggle={toggleMute} />
                 </div>
               </GlassDock>
@@ -7387,76 +8594,88 @@ export default function App() {
               )}
               <div className="min-three-clusters">
                 <div className="min-cluster">
-                  <span className="rec-square">●</span>
-                  <button
-                    className={'ib-ctl queue-mode-btn' + (shuffle ? ' active' : '')}
-                    onClick={() => setShuffle(!shuffle)}
-                    title={shuffle ? 'Shuffle: ON' : 'Shuffle: OFF'}
-                  >
-                    <ShuffleIcon size={14} />
-                  </button>
-                  <button
-                    className={'ib-ctl queue-mode-btn' + (repeatMode !== 'off' ? ' active' : '')}
-                    onClick={cycleRepeatMode}
-                    title={`Repeat: ${repeatMode === 'one' ? 'Repeat 1 Song' : repeatMode === 'all' ? 'Repeat All' : 'OFF'}`}
-                  >
-                    <RepeatIcon mode={repeatMode} size={14} />
-                  </button>
-                  <AbLoopButton abLoop={abLoop} onCycle={cycleAbLoop} />
-                  <button
-                    className={'ib-ctl heart-toggle' + (likedIds[displayTrack?.id || ''] ? ' liked-txt' : '')}
-                    onClick={() => toggleLike(displayTrack)}
-                    title="Favorite"
-                  >
-                    <Icon name="heart" size={15} filled={!!likedIds[displayTrack?.id || '']} />
-                  </button>
+                  <LiquidMotion anchor="bottom" className="liquid-circle">
+                    <button
+                      className={'ib-ctl queue-mode-btn' + (shuffle ? ' active' : '')}
+                      onClick={() => setShuffle(!shuffle)}
+                      title={shuffle ? 'Shuffle: ON' : 'Shuffle: OFF'}
+                    >
+                      <ShuffleIcon size={14} />
+                    </button>
+                  </LiquidMotion>
+                  <LiquidMotion anchor="bottom" className="liquid-circle">
+                    <button
+                      className={'ib-ctl queue-mode-btn' + (repeatMode !== 'off' ? ' active' : '')}
+                      onClick={cycleRepeatMode}
+                      title={`Repeat: ${repeatMode === 'one' ? 'Repeat 1 Song' : repeatMode === 'all' ? 'Repeat All' : 'OFF'}`}
+                    >
+                      <RepeatIcon mode={repeatMode} size={14} />
+                    </button>
+                  </LiquidMotion>
+                  <LiquidMotion anchor="bottom" className="liquid-circle">
+                    <AbLoopButton abLoop={abLoop} onCycle={cycleAbLoop} />
+                  </LiquidMotion>
+                  <LiquidMotion anchor="bottom" className="liquid-circle">
+                    <button
+                      className={'ib-ctl heart-toggle' + (likedIds[displayTrack?.id || ''] ? ' liked-txt' : '')}
+                      onClick={() => toggleLike(displayTrack)}
+                      title="Favorite"
+                    >
+                      <Icon name="heart" size={15} filled={!!likedIds[displayTrack?.id || '']} />
+                    </button>
+                  </LiquidMotion>
                 </div>
 
                 <div className="min-cluster center-transport">
-                  <button className="circle-transport-btn" onClick={playPrev} title="Previous">
-                    <PrevIcon size={15} />
-                  </button>
-                  <button
-                    className={themeId === 2 ? 'orange-circle-play' : 'circle-transport-btn main'}
-                    onClick={togglePlay}
-                    title={playing ? 'Pause' : 'Play'}
-                  >
-                    {loadingAudio ? <span className="play-spinner" /> : playing ? <PauseIcon size={20} /> : <PlayIcon size={20} />}
-                  </button>
-                  <button className="circle-transport-btn" onClick={() => playNext()} title="Next">
-                    <NextIcon size={15} />
-                  </button>
+                  <LiquidMotion anchor="bottom" className="liquid-circle">
+                    <button className="circle-transport-btn" onClick={playPrev} title="Previous">
+                      <PrevIcon size={15} />
+                    </button>
+                  </LiquidMotion>
+                  <LiquidMotion anchor="center" className="liquid-circle">
+                    <button
+                      className={themeId === 2 ? 'orange-circle-play' : 'circle-transport-btn main'}
+                      onClick={togglePlay}
+                      title={playing ? 'Pause' : 'Play'}
+                    >
+                      {loadingAudio ? <span className="play-spinner" /> : playing ? <PauseIcon size={20} /> : <PlayIcon size={20} />}
+                    </button>
+                  </LiquidMotion>
+                  <LiquidMotion anchor="bottom" className="liquid-circle">
+                    <button className="circle-transport-btn" onClick={() => playNext()} title="Next">
+                      <NextIcon size={15} />
+                    </button>
+                  </LiquidMotion>
                 </div>
 
                 <div className="min-cluster">
-                  <button
-                    className={'ib-ico-btn' + (lyricsMode ? ' active' : '')}
-                    onClick={() => setLyricsMode(!lyricsMode)}
-                    title="Toggle Lyrics Stage"
-                  >
-                    <Icon name="chat" size={15} />
-                  </button>
-                  <button
-                    className="ib-ico-btn"
-                    onClick={() => setThemeId(((themeId % 9) + 1) as ThemeId)}
-                    title="Next Theme Layout"
-                  >
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></svg>
-                  </button>
-                  <button
-                    className={'ib-ico-btn' + (!sidebarVisible ? ' active' : '')}
-                    onClick={() => setSidebarVisible(!sidebarVisible)}
-                    title="Toggle Sidebar"
-                  >
-                    <Icon name="panel" size={15} />
-                  </button>
-                  <button
-                    className="ib-ico-btn"
-                    onClick={() => setSyncPopupOpen(!syncPopupOpen)}
-                    title="Lyric Sync Offset"
-                  >
-                    •••
-                  </button>
+                  <LiquidMotion anchor="bottom" className="liquid-circle">
+                    <button
+                      className={'ib-ico-btn' + (lyricsMode ? ' active' : '')}
+                      onClick={() => setLyricsMode(!lyricsMode)}
+                      title="Toggle Lyrics Stage"
+                    >
+                      <Icon name="chat" size={15} />
+                    </button>
+                  </LiquidMotion>
+                  <LiquidMotion anchor="bottom" className="liquid-circle">
+                    <button
+                      className={'ib-ico-btn' + (!sidebarVisible ? ' active' : '')}
+                      onClick={() => setSidebarVisible(!sidebarVisible)}
+                      title="Toggle Sidebar"
+                    >
+                      <Icon name="panel" size={15} />
+                    </button>
+                  </LiquidMotion>
+                  <LiquidMotion anchor="bottom" className="liquid-circle">
+                    <button
+                      className="ib-ico-btn"
+                      onClick={() => setSyncPopupOpen(!syncPopupOpen)}
+                      title="Lyric Sync Offset"
+                    >
+                      •••
+                    </button>
+                  </LiquidMotion>
                   {themeId !== 3 && themeId !== 7 && (
                     <VolumeControl volume={volume} muted={muted} onChange={changeVolume} onToggle={toggleMute} />
                   )}
@@ -7470,17 +8689,6 @@ export default function App() {
       {/* ================= THEME 4: COMPACT CORNER CARD + EXPANDABLE DRAWER ================= */}
       {themeId === 4 && (
         <div className="corner-widget">
-          <div className="corner-dots-bar">
-            {([1, 2, 3, 4, 5, 6, 7, 8, 9] as ThemeId[]).map((n) => (
-              <span
-                key={n}
-                className={'dot' + (n === themeId ? ' on' : '')}
-                onClick={() => setThemeId(n)}
-                title={THEMES[n].name}
-              />
-            ))}
-          </div>
-
           <AnimatePresence>
             {drawerOpen && (
               <motion.div
@@ -7554,14 +8762,16 @@ export default function App() {
               {drawerOpen ? '›' : '‹'}
             </button>
 
-            <div className="cc-art-wrap" onClick={togglePlay}>
-              <img
-                key={displayTrack?.id || 'corner-art'}
-                src={getArtworkUrl(displayTrack)}
-                alt=""
-                onError={(e) => handleImageFallback(e, displayTrack)}
-              />
-            </div>
+            <LiquidMotion anchor="bottom" className="liquid-dock-art" squash={0.035} maxStretch={0.025} magnetDistance={1.5}>
+              <div className="cc-art-wrap" onClick={togglePlay}>
+                <img
+                  key={displayTrack?.id || 'corner-art'}
+                  src={getArtworkUrl(displayTrack)}
+                  alt=""
+                  onError={(e) => handleImageFallback(e, displayTrack)}
+                />
+              </div>
+            </LiquidMotion>
 
             <div className="cc-body">
               <div className="cc-now-row">
@@ -7588,34 +8798,45 @@ export default function App() {
               </div>
 
               <div className="cc-controls">
-                <button
-                  className={'ib-ctl queue-mode-btn' + (shuffle ? ' active' : '')}
-                  onClick={() => setShuffle(!shuffle)}
-                  title={shuffle ? 'Shuffle: ON' : 'Shuffle: OFF'}
-                >
-                  <ShuffleIcon size={14} />
-                </button>
-                <button className="ib-ctl" onClick={playPrev} title="Previous">
-                  <PrevIcon size={14} />
-                </button>
-                <button className="cc-play-btn" onClick={togglePlay} title={playing ? 'Pause' : 'Play'}>
-                  {loadingAudio ? <span className="play-spinner" /> : playing ? <PauseIcon size={16} /> : <PlayIcon size={16} />}
-                </button>
-                <button className="ib-ctl" onClick={() => playNext()} title="Next">
-                  <NextIcon size={14} />
-                </button>
-                <button
-                  className={'ib-ctl queue-mode-btn' + (repeatMode !== 'off' ? ' active' : '')}
-                  onClick={cycleRepeatMode}
-                  title={`Repeat: ${repeatMode === 'one' ? 'Repeat 1 Song' : repeatMode === 'all' ? 'Repeat All' : 'OFF'}`}
-                >
-                  <RepeatIcon mode={repeatMode} size={14} />
-                </button>
-                <AbLoopButton abLoop={abLoop} onCycle={cycleAbLoop} />
+                <LiquidMotion anchor="bottom" className="liquid-circle">
+                  <button
+                    className={'ib-ctl queue-mode-btn' + (shuffle ? ' active' : '')}
+                    onClick={() => setShuffle(!shuffle)}
+                    title={shuffle ? 'Shuffle: ON' : 'Shuffle: OFF'}
+                  >
+                    <ShuffleIcon size={14} />
+                  </button>
+                </LiquidMotion>
+                <LiquidMotion anchor="bottom" className="liquid-circle">
+                  <button className="ib-ctl" onClick={playPrev} title="Previous">
+                    <PrevIcon size={14} />
+                  </button>
+                </LiquidMotion>
+                <LiquidMotion anchor="center" className="liquid-circle">
+                  <button className="cc-play-btn" onClick={togglePlay} title={playing ? 'Pause' : 'Play'}>
+                    {loadingAudio ? <span className="play-spinner" /> : playing ? <PauseIcon size={16} /> : <PlayIcon size={16} />}
+                  </button>
+                </LiquidMotion>
+                <LiquidMotion anchor="bottom" className="liquid-circle">
+                  <button className="ib-ctl" onClick={() => playNext()} title="Next">
+                    <NextIcon size={14} />
+                  </button>
+                </LiquidMotion>
+                <LiquidMotion anchor="bottom" className="liquid-circle">
+                  <button
+                    className={'ib-ctl queue-mode-btn' + (repeatMode !== 'off' ? ' active' : '')}
+                    onClick={cycleRepeatMode}
+                    title={`Repeat: ${repeatMode === 'one' ? 'Repeat 1 Song' : repeatMode === 'all' ? 'Repeat All' : 'OFF'}`}
+                  >
+                    <RepeatIcon mode={repeatMode} size={14} />
+                  </button>
+                </LiquidMotion>
+                <LiquidMotion anchor="bottom" className="liquid-circle">
+                  <AbLoopButton abLoop={abLoop} onCycle={cycleAbLoop} />
+                </LiquidMotion>
               </div>
 
               <div className="cc-footer-icons">
-                <span className="rec-dot" />
                 <VolumeControl volume={volume} muted={muted} onChange={changeVolume} onToggle={toggleMute} />
                 <button className="ib-ico-btn" onClick={() => setDrawerOpen(!drawerOpen)} title="Toggle Lyrics Drawer"><Icon name="chat" size={15} /></button>
                 <button className="ib-ico-btn" onClick={() => setFxOpen(!fxOpen)} title="Audio Effects"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="4" y1="21" x2="4" y2="14" /><line x1="4" y1="10" x2="4" y2="3" /><line x1="12" y1="21" x2="12" y2="12" /><line x1="12" y1="8" x2="12" y2="3" /><line x1="20" y1="21" x2="20" y2="16" /><line x1="20" y1="12" x2="20" y2="3" /><line x1="1" y1="14" x2="7" y2="14" /><line x1="9" y1="8" x2="15" y2="8" /><line x1="17" y1="16" x2="23" y2="16" /></svg></button>
@@ -7806,6 +9027,8 @@ export default function App() {
         onToggleAutoShow={setWrappedAutoShow}
         topTrackTitle={topTracks[0] ? `${topTracks[0].t.title} — ${topTracks[0].t.artist}` : undefined}
       />
+
+      {showSplash && <OpeningSplash onDone={() => setShowSplash(false)} />}
     </div>
   )
 }

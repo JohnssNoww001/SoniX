@@ -34,7 +34,10 @@
 
 ### 🎧 Playback & Library
 - **Local music library** — scans your folders, reads ID3 tags and cover art automatically
-- **YouTube integration** — search YouTube and download audio with one click (`yt-dlp` is fetched automatically on first run)
+- **YouTube integration** — search YouTube and download audio with visible progress (`yt-dlp` is fetched automatically on first run)
+- **Audio playback tools** — five-band equalizer and gapless preloading for local-library tracks and dropped files
+- **Last.fm scrobbling** — optional account linking; API credentials are encrypted locally and listening data is sent only after the scrobble threshold
+- **GitHub release updates** — automatically checks for newer SoniX releases and offers a download prompt
 - **Full queue controls** — shuffle, repeat (all / one), next & prev with glowing transport controls
 - **Playlists & favorites** — build playlists, mark favorites, reorder tracks with drag-and-drop
 
@@ -49,12 +52,13 @@
 - **Mood colors** — accent colors that shift automatically with the time of day
 - **Instant theme switching** — every theme applies live, no restart needed
 - **Quick tools tray** — your most-used actions always one click away
+- **First-launch highlights** — a themed welcome screen introduces the latest features once per version
 
 ### 🖥️ System & Streaming
 - **OBS overlay** — built-in "now playing" overlay server for streamers, ready to add as a transparent Browser Source
 - **Discord Rich Presence** — let friends see exactly what you're listening to
 - **Global hotkeys** — control playback from anywhere, even when SoniX is in the background
-- **System tray** — minimizes to the tray with song-change notifications
+- **System tray** — left-click opens a dedicated player flyout; right-click offers the full app, player flyout, and quit
 - **Start with Windows** — launch automatically when you boot up
 - **Backup & restore** — one-click export/import of your entire setup
 - **Lyric cards** — export gorgeous shareable lyric images
@@ -113,9 +117,9 @@ The packaged installer is written to the `release/` folder.
 ## 🗺️ Roadmap
 
 - [ ] Cross-platform builds (macOS / Linux)
-- [ ] Gapless playback
-- [ ] Audio equalizer
-- [ ] Last.fm scrobbling
+- [x] Gapless playback for local-library tracks and dropped files
+- [x] Five-band real-time audio equalizer
+- [x] Last.fm scrobbling (requires Last.fm API credentials and account authorization)
 
 *Have an idea? [Open an issue](../../issues) — contributions and feature requests are very welcome!*
 

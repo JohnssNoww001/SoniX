@@ -20,6 +20,12 @@ contextBridge.exposeInMainWorld('sonix', {
   saveLyricCard: (bytes, name) => ipcRenderer.invoke('card:save', bytes, name),
   setExtrasOptions: (o) => ipcRenderer.send('extras:options', o),
   setPlayingState: (playing) => ipcRenderer.send('extras:playing', playing),
+  publishTrayState: (state) => ipcRenderer.send('tray:publish-state', state),
+  onTrayCommand: (cb) => {
+    const handler = (_e, command) => cb(command)
+    ipcRenderer.on('tray:command', handler)
+    return () => ipcRenderer.removeListener('tray:command', handler)
+  },
   trackChanged: (info) => ipcRenderer.send('extras:track', info),
   discordConnect: (clientId) => ipcRenderer.send('discord:connect', clientId),
   discordActivity: (a) => ipcRenderer.send('discord:activity', a),
@@ -43,6 +49,7 @@ contextBridge.exposeInMainWorld('sonix', {
     return () => ipcRenderer.removeListener('dl:progress', handler)
   },
   downloadUpdate: (url, name) => ipcRenderer.invoke('updater:download', url, name),
+  cancelUpdate: () => ipcRenderer.invoke('updater:cancel'),
   installUpdate: (filePath) => ipcRenderer.invoke('updater:install', filePath),
   onUpdateProgress: (cb) => {
     const handler = (_e, d) => cb(d)
@@ -64,4 +71,25 @@ contextBridge.exposeInMainWorld('sonix', {
   importBackup: () => ipcRenderer.invoke('backup:import'),
   configureOverlay: (enabled, state) => ipcRenderer.invoke('overlay:configure', enabled, state),
   updateOverlay: (state) => ipcRenderer.send('overlay:state', state),
+
+  // Last.fm account linking and scrobbling
+  getLastFmStatus: () => ipcRenderer.invoke('lastfm:status'),
+  saveLastFmCredentials: (apiKey, apiSecret) =>
+    ipcRenderer.invoke('lastfm:credentials', { apiKey, apiSecret }),
+  beginLastFmAuth: () => ipcRenderer.invoke('lastfm:begin-auth'),
+  completeLastFmAuth: () => ipcRenderer.invoke('lastfm:complete-auth'),
+  disconnectLastFm: () => ipcRenderer.invoke('lastfm:disconnect'),
+  scrobbleLastFm: (track) => ipcRenderer.invoke('lastfm:scrobble', track),
+})
+
+contextBridge.exposeInMainWorld('sonixTray', {
+  getState: () => ipcRenderer.invoke('tray:get-state'),
+  onState: (cb) => {
+    const handler = (_e, state) => cb(state)
+    ipcRenderer.on('tray:state', handler)
+    return () => ipcRenderer.removeListener('tray:state', handler)
+  },
+  command: (command) => ipcRenderer.send('tray:command', command),
+  openMain: () => ipcRenderer.send('tray:show-main'),
+  close: () => ipcRenderer.send('tray:close'),
 })
